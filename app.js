@@ -1996,8 +1996,67 @@
     bd.addEventListener('click', function (e) { if (e.target === bd) closeSheet(bd); });
     void bd.offsetWidth;
     bd.classList.add('is-open');
+    wireSheetDrag(bd);
     if (setup) setup(bd);
     return bd;
+  }
+
+  // Pull a sheet down to close it, like iPhone's own sheets. It works from the handle or
+  // from anywhere in the sheet while its content is scrolled to the top; a pull that's far
+  // enough (a third of the sheet) or quick enough closes it, anything less springs back.
+  // Sideways moves and scrolling up through the content are left alone.
+  function wireSheetDrag(bd) {
+    var sheet = bd.querySelector('.sheet');
+    var st = null;
+    sheet.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1 || bd._closing || e.target.closest('input[type="range"], textarea, select')) { st = null; return; }
+      var t = e.touches[0];
+      st = { x: t.clientX, y: t.clientY, drag: false, dy: 0, v: 0, lastY: t.clientY, lastT: e.timeStamp, h: sheet.offsetHeight };
+    }, { passive: true });
+    sheet.addEventListener('touchmove', function (e) {
+      if (!st) return;
+      var t = e.touches[0], dx = t.clientX - st.x, dy = t.clientY - st.y;
+      if (!st.drag) {
+        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) { st = null; return; }
+        if (dy < -4 || sheet.scrollTop > 0) { st = null; return; }
+        if (dy < 4) return;
+        st.drag = true; st.y0 = t.clientY;
+        sheet.style.transition = 'none';
+        bd.style.transition = 'none';
+      }
+      if (e.cancelable) e.preventDefault();
+      if (e.timeStamp > st.lastT) st.v = 0.8 * ((t.clientY - st.lastY) / (e.timeStamp - st.lastT)) + 0.2 * st.v;
+      st.lastY = t.clientY; st.lastT = e.timeStamp;
+      var d = t.clientY - st.y0;
+      // Past the top it barely moves, so it feels held in place rather than stuck.
+      st.dy = d >= 0 ? d : -Math.sqrt(-d) * 2;
+      sheet.style.transform = 'translate3d(0,' + st.dy + 'px,0)';
+      bd.style.setProperty('--shade', String(Math.max(0, 1 - Math.max(0, st.dy) / st.h)));
+    }, { passive: false });
+    function end(e) {
+      if (!st) return;
+      var s = st; st = null;
+      if (!s.drag) return;
+      // A finger that stopped before lifting isn't a flick.
+      if (e.timeStamp - s.lastT > 90) s.v = 0;
+      bd.style.transition = '';
+      if (s.dy > s.h * 0.33 || (s.v > 0.45 && s.dy > 24)) {
+        var a = document.activeElement;
+        if (a && sheet.contains(a) && a.blur) a.blur();
+        // Leaves at the finger's own speed.
+        var ms = Math.round(Math.min(320, Math.max(160, (s.h - s.dy) / Math.max(s.v, 1.2))));
+        sheet.style.transition = 'transform ' + ms + 'ms cubic-bezier(0.25, 0.8, 0.4, 1)';
+        sheet.style.transform = 'translate3d(0,100%,0)';
+        bd.style.setProperty('--shade', '0');
+        closeSheet(bd);
+      } else {
+        sheet.style.transition = '';
+        sheet.style.transform = '';
+        bd.style.removeProperty('--shade');
+      }
+    }
+    sheet.addEventListener('touchend', end);
+    sheet.addEventListener('touchcancel', end);
   }
   function closeSheet(bd) {
     if (!bd || bd._closing) return;
