@@ -910,6 +910,7 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .try-lines { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.8rem; margin-top: 0.5rem; font-size: 0.86rem; color: var(--ink-soft); }
 .try-lines .num { text-align: right; color: var(--ink); }
 .try-lines b { color: var(--accent); font-weight: 700; }
+.try-result .is-idle { visibility: hidden; }
 .try-row { padding: 0.65rem 0 0.35rem; border-top: 1px solid var(--line); }
 .try-row:first-of-type { border-top: none; }
 .try-top { display: flex; align-items: center; gap: 0.75rem; }
@@ -922,12 +923,17 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .try-row.is-bad .try-in { border-color: var(--risk); color: var(--risk); }
 /* The custom track: the whole 50px strip takes the finger (no small native thumb to aim
    for), sideways drags are the track's from the first move, up and down still scrolls. */
-.try-track { position: relative; height: 50px; margin: 0.15rem -4px 0; touch-action: pan-y; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
+.try-track { position: relative; height: 50px; margin: 0.15rem -4px 0; touch-action: none; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 .tt-inner { position: absolute; left: 18px; right: 18px; top: 0; bottom: 0; }
 .tt-rail { position: absolute; left: 0; right: 0; top: 30px; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--line-strong); overflow: hidden; }
-.tt-fill { height: 100%; background: var(--accent); border-radius: 3px; }
-.tt-thumb { position: absolute; top: 30px; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,0.22); transition: transform 0.12s ease; pointer-events: none; }
-.try-track.is-active .tt-thumb { transform: scale(1.14); }
+.tt-fill { height: 100%; background: var(--accent); transform-origin: 0 50%; will-change: transform; }
+/* The runner is the track's own width, parked just left of it, and slides right by a share
+   of its width, carrying the thumb on its right edge: moving it is a GPU transform with no
+   measuring, and it never sticks out past the right side to widen the page. */
+.tt-run { position: absolute; top: 0; bottom: 0; right: 100%; width: 100%; pointer-events: none; will-change: transform; }
+.tt-thumb { position: absolute; top: 30px; right: -14px; width: 28px; height: 28px; margin-top: -14px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,0.22); transition: scale 0.12s ease; }
+.try-track.is-active .tt-thumb { scale: 1.14; }
+.try-track.is-settling .tt-run, .try-track.is-settling .tt-fill { transition: transform 0.16s cubic-bezier(.2,.8,.3,1); }
 .try-track:focus-visible .tt-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 8px rgba(0,0,0,0.22); }
 .tt-marks { position: absolute; inset: 0; pointer-events: none; }
 .tt-mark { position: absolute; top: 0; width: 0; }

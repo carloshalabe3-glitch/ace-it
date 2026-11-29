@@ -689,6 +689,7 @@
   }
 
   function renderAll() {
+    projMemo = null;
     endMorph();
     refreshUserText();
     // The entrance fade is for switching tabs only: a redraw after a change must not replay it.
@@ -1503,9 +1504,9 @@
       h += '<div class="try-row' + (isNum(v) ? ' is-set' : '') + '"><div class="try-top"><span class="try-name"><span class="row-title">' + esc(sl.name) + '</span><small>' + fmtW(sl.w) + '</small></span>' +
         '<input class="try-in" type="text" inputmode="decimal" autocomplete="off" data-try="' + esc(sl.key) + '" value="' + (isNum(v) ? G.fmtNum(v, 2) : '') + '" placeholder="' + (isNum(hold) ? G.fmtNum(hold, 2) : '–') + '" aria-label="Try a grade for ' + esc(sl.name) + '"></div>' +
         '<div class="try-track" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="10" aria-valuenow="' + start + '" data-try-track="' + esc(sl.key) + '" aria-label="Slide a grade for ' + esc(sl.name) + '">' +
-        '<div class="tt-inner"><div class="tt-rail"><div class="tt-fill" style="width:' + start * 10 + '%"></div></div>' +
+        '<div class="tt-inner"><div class="tt-rail"><div class="tt-fill" style="transform:scaleX(' + start / 10 + ')"></div></div>' +
         '<div class="tt-marks">' + tryMarksHTML(c, trials, sl.key, hold, start) + '</div>' +
-        '<div class="tt-thumb" style="left:' + start * 10 + '%"></div></div></div></div>';
+        '<div class="tt-run" style="transform:translate3d(' + start * 10 + '%,0,0)"><div class="tt-thumb"></div></div></div></div></div>';
     });
     return h + '</section>';
   }
@@ -1519,48 +1520,61 @@
     }).join('');
   }
 
-  // Moves one track's thumb, fill and reached marks; cheap enough for every finger move.
-  function paintTrack(tk, v) {
-    var pct = v * 10 + '%';
-    tk.querySelector('.tt-thumb').style.left = pct;
-    tk.querySelector('.tt-fill').style.width = pct;
+  // Moves one track's thumb and fill (GPU transforms only, no layout) and lights the marks
+  // already reached. `pos` is where to draw it (the finger's exact spot while dragging),
+  // `v` the grade it stands for.
+  function paintTrack(tk, v, pos) {
+    var p = Math.min(10, Math.max(0, pos != null ? pos : v)) / 10;
+    tk.querySelector('.tt-run').style.transform = 'translate3d(' + p * 100 + '%,0,0)';
+    tk.querySelector('.tt-fill').style.transform = 'scaleX(' + p + ')';
     tk.setAttribute('aria-valuenow', G.fmtNum(v, 2));
     var ms = tk.querySelectorAll('.tt-mark');
     for (var i = 0; i < ms.length; i++) ms[i].classList.toggle('is-hit', v >= +ms[i].dataset.at - 1e-9);
   }
 
-  // Sets one made-up grade from the track (or clears it when v is undefined), then lets the
-  // result and the other tracks' marks catch up on the next frame.
-  function setTrial(screen, key, v) {
+  // Sets one made-up grade (or clears it when v is undefined). The track and the box move
+  // now; the result follows right after the frame is drawn, and the other tracks' marks
+  // only when asked (on letting go), so the finger never waits on the math.
+  function setTrial(screen, key, v, opts) {
+    opts = opts || {};
     var trials = screen._trial || (screen._trial = {});
     var tk = screen.querySelector('.try-track[data-try-track="' + cssEsc(key) + '"]');
     var row = tk && tk.closest('.try-row');
     if (!row) return;
     if (isNum(v)) trials[key] = v; else delete trials[key];
-    var c = courseById(screen.dataset.id);
-    var hold = c ? result(c).expectedPending : null;
-    paintTrack(tk, isNum(v) ? v : (isNum(hold) ? Math.round(hold * 10) / 10 : 9));
+    var shown = v;
+    if (!isNum(v)) {
+      var c = courseById(screen.dataset.id), hold = c ? result(c).expectedPending : null;
+      shown = isNum(hold) ? Math.round(hold * 10) / 10 : 9;
+    }
+    paintTrack(tk, shown, opts.pos);
     row.querySelector('.try-in').value = isNum(v) ? G.fmtNum(v, 2) : '';
     row.classList.remove('is-bad');
     row.classList.toggle('is-set', isNum(v));
-    refreshTrySoon(screen, key);
+    refreshTrySoon(screen, key, !opts.live);
   }
 
-  var tryFrame = 0, tryPending = null;
-  function refreshTrySoon(screen, key) {
-    tryPending = { screen: screen, key: key };
-    if (!tryFrame) tryFrame = requestAnimationFrame(function () {
-      tryFrame = 0;
-      var p = tryPending; tryPending = null;
-      if (p) refreshTry(p.screen, p.key);
+  var tryTimer = 0, tryPending = null;
+  function refreshTrySoon(screen, key, marks) {
+    var keepMarks = tryPending && tryPending.marks;
+    tryPending = { screen: screen, key: key, marks: marks || keepMarks };
+    if (tryTimer) return;
+    // After the next frame is painted: the thumb shows first, then the numbers.
+    tryTimer = requestAnimationFrame(function () {
+      setTimeout(function () {
+        tryTimer = 0;
+        var p = tryPending; tryPending = null;
+        if (p) refreshTry(p.screen, p.key, p.marks);
+      }, 0);
     });
   }
-  function refreshTry(screen, changedKey) {
+  function refreshTry(screen, changedKey, marks) {
     var c = courseById(screen.dataset.id);
-    if (!c) return;
+    if (!c || !document.contains(screen)) return;
     var trials = screen._trial || {}, r = result(c), hold = r.expectedPending;
     var box = screen.querySelector('.try-result');
     if (box) box.innerHTML = tryResultHTML(c, r, thr(c), trials);
+    if (!marks) return;
     // A track's own marks don't move with its own grade, only with the others'.
     screen.querySelectorAll('.try-track').forEach(function (tk) {
       var key = tk.dataset.tryTrack;
@@ -1570,49 +1584,58 @@
     });
   }
 
-  // The whole track takes the finger: touching it sets the grade right there and it follows
-  // the finger from the first move. Sideways drags belong to the track (touch-action: pan-y),
-  // so up-and-down still scrolls the page; if the page takes the touch to scroll, the grade
-  // goes back to what it was. Near a mark it snaps onto it, so the exact grade is easy to hit.
+  // The track keeps the finger from touch to lift (touch-action: none, like iPhone's own
+  // sliders), so a slide that drifts up or down never turns into a scroll and never jumps
+  // back. The thumb sits exactly under the finger; the grade is that spot to 0.1. Marks only
+  // catch it when you let go near one (a tap on a mark lands on it), never mid-slide.
   function wireTryTracks() {
-    var drag = null;
-    function valueAt(tk, x) {
-      var inner = tk.querySelector('.tt-inner').getBoundingClientRect();
-      var px = Math.min(Math.max(x - inner.left, 0), inner.width);
-      var marks = tk.querySelectorAll(".tt-mark"), best = null, bestD = 6;
-      for (var i = 0; i < marks.length; i++) {
-        var d = Math.abs(px - +marks[i].dataset.at / 10 * inner.width);
-        if (d < bestD) { bestD = d; best = +marks[i].dataset.at; }
-      }
-      if (best != null) return best;
-      return Math.round(px / inner.width * 100) / 10;
+    var drag = null, SNAP_PX = 9;
+    function posAt(x) { return Math.min(Math.max((x - drag.left) / drag.width, 0), 1) * 10; }
+    function round1(pos) { return Math.round(pos * 10) / 10; }
+    function move(x) {
+      var pos = posAt(x), v = round1(pos);
+      drag.moved = true;
+      setTrial(drag.screen, drag.key, v, { pos: pos, live: true });
     }
-    function finish(cancel) {
+    function finish(x) {
       if (!drag) return;
       var d = drag; drag = null;
       d.tk.classList.remove('is-active');
-      if (cancel && document.contains(d.tk)) setTrial(d.screen, d.key, d.prev);
+      if (!document.contains(d.tk)) return;
+      var pos = x != null ? Math.min(Math.max((x - d.left) / d.width, 0), 1) * 10 : d.screen._trial[d.key];
+      var v = Math.round(pos * 10) / 10;
+      var marks = d.tk.querySelectorAll('.tt-mark'), bestD = SNAP_PX;
+      for (var i = 0; i < marks.length; i++) {
+        var at = +marks[i].dataset.at, dist = Math.abs(pos - at) / 10 * d.width;
+        if (dist < bestD) { bestD = dist; v = at; }
+      }
+      // Settles from the finger's spot onto the grade (a hair, or onto a mark) with a short glide.
+      d.tk.classList.add('is-settling');
+      setTrial(d.screen, d.key, v);
+      clearTimeout(d.tk._settle);
+      d.tk._settle = setTimeout(function () { d.tk.classList.remove('is-settling'); }, 180);
     }
     document.addEventListener('pointerdown', function (e) {
       var tk = e.target.closest && e.target.closest('.try-track');
       if (!tk || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
       var screen = tk.closest('.screen');
       if (!screen) return;
-      var trials = screen._trial || (screen._trial = {});
-      var key = tk.dataset.tryTrack;
-      drag = { tk: tk, id: e.pointerId, key: key, screen: screen, prev: trials[key] };
+      var inner = tk.querySelector('.tt-inner').getBoundingClientRect();
+      drag = { tk: tk, id: e.pointerId, key: tk.dataset.tryTrack, screen: screen, left: inner.left, width: inner.width || 1 };
       try { tk.setPointerCapture(e.pointerId); } catch (err) { /* old browsers */ }
+      tk.classList.remove('is-settling');
       tk.classList.add('is-active');
       if (document.activeElement && document.activeElement.classList.contains('try-in')) document.activeElement.blur();
-      setTrial(screen, key, valueAt(tk, e.clientX));
+      e.preventDefault();
+      move(e.clientX);
     });
     document.addEventListener('pointermove', function (e) {
       if (!drag || e.pointerId !== drag.id) return;
-      var v = valueAt(drag.tk, e.clientX);
-      if (v !== drag.screen._trial[drag.key]) setTrial(drag.screen, drag.key, v);
+      move(e.clientX);
     });
-    document.addEventListener('pointerup', function (e) { if (drag && e.pointerId === drag.id) finish(false); });
-    document.addEventListener('pointercancel', function (e) { if (drag && e.pointerId === drag.id) finish(true); });
+    document.addEventListener('pointerup', function (e) { if (drag && e.pointerId === drag.id) finish(e.clientX); });
+    // Kept as it is if the phone takes the touch away (a call, a notification); no jumping back.
+    document.addEventListener('pointercancel', function (e) { if (drag && e.pointerId === drag.id) finish(null); });
     document.addEventListener('keydown', function (e) {
       var tk = e.target.closest && e.target.closest('.try-track');
       if (!tk) return;
@@ -1626,6 +1649,14 @@
     });
   }
 
+  // The real projected average, worked out once per redraw instead of on every move
+  // (every save redraws through renderAll, which clears it).
+  var projMemo = null;
+  function projectedNow() {
+    if (!projMemo) projMemo = { val: G.summarize(data).projected };
+    return projMemo.val;
+  }
+
   function tryResultHTML(c, r, t, trials) {
     var hold = r.expectedPending;
     var any = Object.keys(trials).some(function (k) { return isNum(trials[k]); });
@@ -1634,14 +1665,16 @@
     var full = tr.pendingWeight <= 0;
     var label = !any ? 'Expected now' : full ? 'Final with these grades' : 'Expected with these grades';
     var h = '<div class="big-label">' + label + '</div>' + pairHTML(tr.expected, t, 'pair-lg');
+    // The lines below are always laid out (hidden until a grade is tried), so the card never
+    // grows under the finger and pushes the slider away mid-touch.
+    var was = projectedNow(), now = was;
     if (any) {
-      var dcopy = JSON.parse(JSON.stringify(data));
-      dcopy.courses = dcopy.courses.map(function (x) { return x.id === c.id ? copy : x; });
-      var was = G.summarize(data).projected, now = G.summarize(dcopy).projected;
-      h += '<div class="try-lines"><span>Now</span><span class="num">' + (isNum(r.expected) ? G.fmtRaw(r.expected, t) + ' → ' + r.expectedFinal : '–') + '</span>' +
-        (c.counts && isNum(was) && isNum(now) ? '<span>Your average</span><span class="num">' + G.fmtAvg(was) + ' → <b>' + G.fmtAvg(now) + '</b></span>' : '') + '</div>';
-      if (!full && isNum(hold)) h += '<p class="hint" style="margin-top:0.4rem">The rest counts at ' + G.fmtNum(hold, 2) + ', your expected grade.</p>';
+      var dcopy = Object.assign({}, data, { courses: data.courses.map(function (x) { return x.id === c.id ? copy : x; }) });
+      now = G.summarize(dcopy).projected;
     }
+    h += '<div class="try-lines' + (any ? '' : ' is-idle') + '"><span>Now</span><span class="num">' + (isNum(r.expected) ? G.fmtRaw(r.expected, t) + ' → ' + r.expectedFinal : '–') + '</span>' +
+      (c.counts && isNum(was) && isNum(now) ? '<span>Your average</span><span class="num">' + G.fmtAvg(was) + ' → <b>' + G.fmtAvg(now) + '</b></span>' : '') + '</div>';
+    if (isNum(hold) && r.pendingSlots.length > 1) h += '<p class="hint try-rest' + (any && !full ? '' : ' is-idle') + '" style="margin-top:0.4rem">The rest counts at ' + G.fmtNum(hold, 2) + ', your expected grade.</p>';
     return h;
   }
 
@@ -1662,7 +1695,7 @@
     var hold = result(c).expectedPending;
     var tk = row.querySelector('.try-track');
     if (tk) paintTrack(tk, isNum(trials[key]) ? Math.min(10, trials[key]) : (isNum(hold) ? Math.round(hold * 10) / 10 : 9));
-    refreshTrySoon(screen, key);
+    refreshTrySoon(screen, key, true);
   }
 
   function projBox(label, raw, t, note, act, cls) {
