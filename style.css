@@ -920,8 +920,23 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .try-in:focus { border-color: var(--accent); }
 .try-row.is-set .try-in { border-color: var(--accent); color: var(--accent); }
 .try-row.is-bad .try-in { border-color: var(--risk); color: var(--risk); }
-.try-slider { width: 100%; margin: 0.55rem 0 0.1rem; accent-color: var(--accent); }
-.try-row:not(.is-set) .try-slider { opacity: 0.55; }
+/* The custom track: the whole 50px strip takes the finger (no small native thumb to aim
+   for), sideways drags are the track's from the first move, up and down still scrolls. */
+.try-track { position: relative; height: 50px; margin: 0.15rem -4px 0; touch-action: pan-y; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
+.tt-inner { position: absolute; left: 18px; right: 18px; top: 0; bottom: 0; }
+.tt-rail { position: absolute; left: 0; right: 0; top: 30px; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--line-strong); overflow: hidden; }
+.tt-fill { height: 100%; background: var(--accent); border-radius: 3px; }
+.tt-thumb { position: absolute; top: 30px; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,0.22); transition: transform 0.12s ease; pointer-events: none; }
+.try-track.is-active .tt-thumb { transform: scale(1.14); }
+.try-track:focus-visible .tt-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 8px rgba(0,0,0,0.22); }
+.tt-marks { position: absolute; inset: 0; pointer-events: none; }
+.tt-mark { position: absolute; top: 0; width: 0; }
+.tt-mark::after { content: ''; position: absolute; top: 23px; left: -1px; width: 2px; height: 14px; border-radius: 1px; background: var(--ink-mute); }
+.tt-mark b { position: absolute; top: 2px; left: 0; transform: translateX(-50%); font-size: 0.7rem; font-weight: 700; color: var(--ink-mute); font-variant-numeric: tabular-nums; transition: color 0.12s ease; }
+.tt-mark.is-hit::after { background: color-mix(in srgb, #fff 70%, var(--accent)); }
+.tt-mark.is-hit b { color: var(--accent); }
+.try-row:not(.is-set) .tt-fill { opacity: 0.5; }
+.try-row:not(.is-set) .tt-thumb { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong)); }
 
 /* ================================================================
    Coming up: sliding rows and the hold menu

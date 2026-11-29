@@ -93,6 +93,22 @@ test('needed: secured and impossible', function () {
 });
 
 console.log('Weighted courses');
+test('try grades marks: the grade a pending piece needs for each final', function () {
+  // 75% graded at 9.8 (7.35 points); the last 25% decides: a 10 needs 9.50 raw -> (9.5 - 7.35) / 0.25 = 8.6
+  var c = course([cat('a', 75, [item('x', 9.8)]), cat('b', 25, [item('p', null)])]);
+  var key = c.categories[1].items[0].id;
+  var marks = G.trialMarks(c, {}, key, 9.8);
+  var byF = {}; marks.forEach(function (m) { byF[m.final] = m.at; });
+  near(byF[10], 8.6); near(byF[9], 4.6); near(byF[8], 0.6);
+  eq(byF[7], undefined);                 // a 7 can't happen: even a 0 gives 7.35 -> 7 (already there)
+  eq(G.roundFinal(7.35 + 0.25 * byF[10], 5), 10);
+  eq(G.roundFinal(7.35 + 0.25 * (byF[10] - 0.01), 5), 9);
+  // with the .6 rule the 10 sits higher: (9.6 - 7.35) / 0.25 = 9.0
+  var c6 = course([cat('a', 75, [item('x', 9.8)]), cat('b', 25, [item('p2', null)])], { rounding: { threshold: 6 } });
+  near(G.trialMarks(c6, {}, c6.categories[1].items[0].id, 9.8).filter(function (m) { return m.final === 10; })[0].at, 9);
+  eq(G.trialMarks(course([]), {}, 'none', 9).length, 0);
+});
+
 test('try grades: made-up scores on pending work, never touching the course', function () {
   var c = course([cat('a', 60, [item('x', 9)]), cat('b', 40, [item('p1', null), item('p2', null)])]);
   var p1 = c.categories[1].items[0].id;

@@ -362,6 +362,32 @@
     return copy;
   }
 
+  // Where the course final changes as one pending piece's made-up grade goes from 0 to 10,
+  // the rest held where Try grades holds them. Returns [{ final, at }]: the lowest grade on
+  // that piece (to two decimals, rounded up) that gets each final. The raw grade moves in a
+  // straight line with that one score, so two points give the whole line.
+  function trialMarks(course, trials, key, holdPending, opts) {
+    var t = courseThreshold(course);
+    function rawAt(score) {
+      var tt = {}, k;
+      for (k in (trials || {})) tt[k] = trials[k];
+      tt[key] = score;
+      return computeCourse(withTrialScores(course, tt, holdPending), opts).expected;
+    }
+    var a = rawAt(0), b10 = rawAt(10);
+    if (!isNum(a) || !isNum(b10) || b10 - a <= EPS) return [];
+    var slope = (b10 - a) / 10;
+    var out = [];
+    for (var F = 1; F <= 10; F++) {
+      var s = (minRawFor(F, t) - a) / slope;
+      if (!(s > EPS && s <= 10 + EPS)) continue;
+      var at = Math.min(10, Math.ceil(s * 100 - 1e-6) / 100);
+      if (roundFinal(rawAt(at), t) < F && at < 10) at = Math.min(10, at + 0.01);
+      if (roundFinal(rawAt(at), t) >= F) out.push({ final: F, at: at });
+    }
+    return out;
+  }
+
   function courseThreshold(course) { return normThreshold(course && course.rounding ? course.rounding.threshold : 5); }
 
   // ---------- the whole degree ----------
@@ -492,6 +518,7 @@
     neededOnItem: neededOnItem,
     neededTargets: neededTargets,
     withTrialScores: withTrialScores,
+    trialMarks: trialMarks,
     courseThreshold: courseThreshold,
     defaultAssumed: defaultAssumed,
     termAverage: termAverage,

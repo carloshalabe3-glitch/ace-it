@@ -236,6 +236,7 @@
   function assumed() { return G.defaultAssumed(data.settings); }
   function result(c, weights) { return G.computeCourse(c, { assumed: assumed(), weights: weights }); }
   function thr(c) { return G.courseThreshold(c); }
+  function cssEsc(v) { return window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, '\\$&'); }
   function isFinal(c) { return c.done || isNum(c.posted); }
   function findCategory(c, catId) { return (c.categories || []).filter(function (g) { return g.id === catId; })[0] || null; }
   function findItem(c, itemId) {
@@ -788,8 +789,11 @@
       if (!ui.stack.length || morph || e.touches.length !== 1 || document.querySelector('.sheet-backdrop') || e.touches[0].clientX > 24) return;
       tracking = true; locked = false; dx = 0; speed = 0;
       startX = lastX = e.touches[0].clientX; startY = e.touches[0].clientY; lastT = e.timeStamp;
+      // Listened to only while a swipe from the edge is going: a page-wide touchmove that may
+      // cancel scrolling makes the phone wait on every touch everywhere (the Try grades track too).
+      document.addEventListener('touchmove', move, { passive: false });
     }, { passive: true });
-    document.addEventListener('touchmove', function (e) {
+    function move(e) {
       if (!tracking) return;
       var x = e.touches[0].clientX, mx = x - startX, my = e.touches[0].clientY - startY;
       if (!locked) {
@@ -804,7 +808,7 @@
         if (n > 1) renderEntry(ui.stack[n - 2], n - 2); else renderTab(ui.tab);
         startMorph({ entry: entry, under: under, from: 1, to: 1, detailScroll: window.scrollY, dragging: true });
       }
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       var m = morph;
       if (!m) return;
       if (e.timeStamp > lastT) speed = (x - lastX) / (e.timeStamp - lastT);
@@ -814,8 +818,9 @@
       m.ox = dx * 0.2;
       m.oy = my * 0.16;
       paintMorph(m);
-    }, { passive: false });
+    }
     function end(e) {
+      document.removeEventListener('touchmove', move, { passive: false });
       if (!tracking) return;
       tracking = false;
       var m = morph;
@@ -1497,9 +1502,128 @@
       var start = isNum(v) ? v : (isNum(hold) ? Math.round(hold * 10) / 10 : 9);
       h += '<div class="try-row' + (isNum(v) ? ' is-set' : '') + '"><div class="try-top"><span class="try-name"><span class="row-title">' + esc(sl.name) + '</span><small>' + fmtW(sl.w) + '</small></span>' +
         '<input class="try-in" type="text" inputmode="decimal" autocomplete="off" data-try="' + esc(sl.key) + '" value="' + (isNum(v) ? G.fmtNum(v, 2) : '') + '" placeholder="' + (isNum(hold) ? G.fmtNum(hold, 2) : '–') + '" aria-label="Try a grade for ' + esc(sl.name) + '"></div>' +
-        '<input class="try-slider" type="range" min="0" max="10" step="0.1" data-try-slider="' + esc(sl.key) + '" value="' + start + '" aria-label="Slide a grade for ' + esc(sl.name) + '"></div>';
+        '<div class="try-track" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="10" aria-valuenow="' + start + '" data-try-track="' + esc(sl.key) + '" aria-label="Slide a grade for ' + esc(sl.name) + '">' +
+        '<div class="tt-inner"><div class="tt-rail"><div class="tt-fill" style="width:' + start * 10 + '%"></div></div>' +
+        '<div class="tt-marks">' + tryMarksHTML(c, trials, sl.key, hold, start) + '</div>' +
+        '<div class="tt-thumb" style="left:' + start * 10 + '%"></div></div></div></div>';
     });
     return h + '</section>';
+  }
+
+  // Small marks on the track where the course final goes up, labeled with that final.
+  // Only passing finals are marked, so the track never fills up with numbers.
+  function tryMarksHTML(c, trials, key, hold, value) {
+    var pass = data.settings.passingGrade;
+    return G.trialMarks(c, trials, key, hold, { assumed: assumed() }).filter(function (m) { return m.final >= pass; }).map(function (m) {
+      return '<span class="tt-mark' + (value >= m.at - 1e-9 ? ' is-hit' : '') + '" style="left:' + m.at * 10 + '%" data-at="' + m.at + '"><b>' + m.final + '</b></span>';
+    }).join('');
+  }
+
+  // Moves one track's thumb, fill and reached marks; cheap enough for every finger move.
+  function paintTrack(tk, v) {
+    var pct = v * 10 + '%';
+    tk.querySelector('.tt-thumb').style.left = pct;
+    tk.querySelector('.tt-fill').style.width = pct;
+    tk.setAttribute('aria-valuenow', G.fmtNum(v, 2));
+    var ms = tk.querySelectorAll('.tt-mark');
+    for (var i = 0; i < ms.length; i++) ms[i].classList.toggle('is-hit', v >= +ms[i].dataset.at - 1e-9);
+  }
+
+  // Sets one made-up grade from the track (or clears it when v is undefined), then lets the
+  // result and the other tracks' marks catch up on the next frame.
+  function setTrial(screen, key, v) {
+    var trials = screen._trial || (screen._trial = {});
+    var tk = screen.querySelector('.try-track[data-try-track="' + cssEsc(key) + '"]');
+    var row = tk && tk.closest('.try-row');
+    if (!row) return;
+    if (isNum(v)) trials[key] = v; else delete trials[key];
+    var c = courseById(screen.dataset.id);
+    var hold = c ? result(c).expectedPending : null;
+    paintTrack(tk, isNum(v) ? v : (isNum(hold) ? Math.round(hold * 10) / 10 : 9));
+    row.querySelector('.try-in').value = isNum(v) ? G.fmtNum(v, 2) : '';
+    row.classList.remove('is-bad');
+    row.classList.toggle('is-set', isNum(v));
+    refreshTrySoon(screen, key);
+  }
+
+  var tryFrame = 0, tryPending = null;
+  function refreshTrySoon(screen, key) {
+    tryPending = { screen: screen, key: key };
+    if (!tryFrame) tryFrame = requestAnimationFrame(function () {
+      tryFrame = 0;
+      var p = tryPending; tryPending = null;
+      if (p) refreshTry(p.screen, p.key);
+    });
+  }
+  function refreshTry(screen, changedKey) {
+    var c = courseById(screen.dataset.id);
+    if (!c) return;
+    var trials = screen._trial || {}, r = result(c), hold = r.expectedPending;
+    var box = screen.querySelector('.try-result');
+    if (box) box.innerHTML = tryResultHTML(c, r, thr(c), trials);
+    // A track's own marks don't move with its own grade, only with the others'.
+    screen.querySelectorAll('.try-track').forEach(function (tk) {
+      var key = tk.dataset.tryTrack;
+      if (key === changedKey) return;
+      var v = isNum(trials[key]) ? trials[key] : (isNum(hold) ? Math.round(hold * 10) / 10 : 9);
+      tk.querySelector('.tt-marks').innerHTML = tryMarksHTML(c, trials, key, hold, v);
+    });
+  }
+
+  // The whole track takes the finger: touching it sets the grade right there and it follows
+  // the finger from the first move. Sideways drags belong to the track (touch-action: pan-y),
+  // so up-and-down still scrolls the page; if the page takes the touch to scroll, the grade
+  // goes back to what it was. Near a mark it snaps onto it, so the exact grade is easy to hit.
+  function wireTryTracks() {
+    var drag = null;
+    function valueAt(tk, x) {
+      var inner = tk.querySelector('.tt-inner').getBoundingClientRect();
+      var px = Math.min(Math.max(x - inner.left, 0), inner.width);
+      var marks = tk.querySelectorAll(".tt-mark"), best = null, bestD = 6;
+      for (var i = 0; i < marks.length; i++) {
+        var d = Math.abs(px - +marks[i].dataset.at / 10 * inner.width);
+        if (d < bestD) { bestD = d; best = +marks[i].dataset.at; }
+      }
+      if (best != null) return best;
+      return Math.round(px / inner.width * 100) / 10;
+    }
+    function finish(cancel) {
+      if (!drag) return;
+      var d = drag; drag = null;
+      d.tk.classList.remove('is-active');
+      if (cancel && document.contains(d.tk)) setTrial(d.screen, d.key, d.prev);
+    }
+    document.addEventListener('pointerdown', function (e) {
+      var tk = e.target.closest && e.target.closest('.try-track');
+      if (!tk || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      var screen = tk.closest('.screen');
+      if (!screen) return;
+      var trials = screen._trial || (screen._trial = {});
+      var key = tk.dataset.tryTrack;
+      drag = { tk: tk, id: e.pointerId, key: key, screen: screen, prev: trials[key] };
+      try { tk.setPointerCapture(e.pointerId); } catch (err) { /* old browsers */ }
+      tk.classList.add('is-active');
+      if (document.activeElement && document.activeElement.classList.contains('try-in')) document.activeElement.blur();
+      setTrial(screen, key, valueAt(tk, e.clientX));
+    });
+    document.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var v = valueAt(drag.tk, e.clientX);
+      if (v !== drag.screen._trial[drag.key]) setTrial(drag.screen, drag.key, v);
+    });
+    document.addEventListener('pointerup', function (e) { if (drag && e.pointerId === drag.id) finish(false); });
+    document.addEventListener('pointercancel', function (e) { if (drag && e.pointerId === drag.id) finish(true); });
+    document.addEventListener('keydown', function (e) {
+      var tk = e.target.closest && e.target.closest('.try-track');
+      if (!tk) return;
+      var screen = tk.closest('.screen'), key = tk.dataset.tryTrack;
+      var cur = +tk.getAttribute('aria-valuenow') || 0;
+      var step = { ArrowRight: 0.1, ArrowUp: 0.1, ArrowLeft: -0.1, ArrowDown: -0.1 }[e.key];
+      var v = e.key === 'Home' ? 0 : e.key === 'End' ? 10 : step != null ? Math.round((cur + step) * 10) / 10 : null;
+      if (v == null || !screen) return;
+      e.preventDefault();
+      setTrial(screen, key, Math.min(10, Math.max(0, v)));
+    });
   }
 
   function tryResultHTML(c, r, t, trials) {
@@ -1528,22 +1652,17 @@
     if (!c) return;
     var trials = screen._trial || (screen._trial = {});
     var row = field.closest('.try-row');
-    var key = field.dataset.try != null ? field.dataset.try : field.dataset.trySlider;
-    if (field.dataset.try != null) {
-      var text = field.value.trim();
-      var p = text ? G.parseScore(text) : null;
-      row.classList.toggle('is-bad', !!text && !p);
-      if (!text) delete trials[key];
-      else if (p) { trials[key] = p.score; row.querySelector('.try-slider').value = p.score; }
-    } else {
-      var v = Math.round(+field.value * 10) / 10;
-      trials[key] = v;
-      row.querySelector('.try-in').value = G.fmtNum(v, 2);
-      row.classList.remove('is-bad');
-    }
+    var key = field.dataset.try;
+    var text = field.value.trim();
+    var p = text ? G.parseScore(text) : null;
+    row.classList.toggle('is-bad', !!text && !p);
+    if (!text) delete trials[key];
+    else if (p) trials[key] = p.score;
     row.classList.toggle('is-set', isNum(trials[key]));
-    var box = screen.querySelector('.try-result');
-    if (box) box.innerHTML = tryResultHTML(c, result(c), thr(c), trials);
+    var hold = result(c).expectedPending;
+    var tk = row.querySelector('.try-track');
+    if (tk) paintTrack(tk, isNum(trials[key]) ? Math.min(10, trials[key]) : (isNum(hold) ? Math.round(hold * 10) / 10 : 9));
+    refreshTrySoon(screen, key);
   }
 
   function projBox(label, raw, t, note, act, cls) {
@@ -2943,7 +3062,7 @@
   });
   // The what-if slider updates the numbers live without redrawing itself mid-drag.
   document.addEventListener('input', function (e) {
-    if (e.target.dataset && (e.target.dataset.try != null || e.target.dataset.trySlider != null)) { onTryInput(e.target); return; }
+    if (e.target.dataset && e.target.dataset.try != null) { onTryInput(e.target); return; }
     if (e.target.id !== 'wiFuture' || !ui.whatIf) return;
     ui.whatIf.future = +e.target.value;
     var lab = $('wiFutureVal');
@@ -3021,6 +3140,7 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) applyTextSize(); });
   wireTabBar();
   wireEdgeSwipe();
+  wireTryTracks();
   wireHold();
   I.watch(document);
   if (history.state && history.state.ace) history.replaceState(null, '');
