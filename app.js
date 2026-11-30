@@ -1320,7 +1320,7 @@
       var f = result(c).final;
       if (!isNum(f)) return;
       var b = f >= 10 ? buckets[0] : f <= 6 ? buckets[4] : buckets[10 - f];
-      b.names.push(c.name); total++;
+      b.names.push(c.name); (b.ids || (b.ids = [])).push(c.id); total++;
     });
     if (!total) return '';
     var W = 340, H = 150, T = 24, B = 26, bw = 26;
@@ -1334,9 +1334,11 @@
       var hgt = n ? Math.max(6, n / max * (H - T - B)) : 0;
       var x0 = cx - bw / 2, y0 = H - B - hgt, r = Math.min(4, hgt);
       if (n) {
+        svg += '<g class="c-col" data-col="' + b.key + '">';
         svg += '<path class="c-bar" d="M' + x0 + ',' + (H - B) + ' V' + (y0 + r) + ' Q' + x0 + ',' + y0 + ' ' + (x0 + r) + ',' + y0 + ' H' + (x0 + bw - r) + ' Q' + (x0 + bw) + ',' + y0 + ' ' + (x0 + bw) + ',' + (y0 + r) + ' V' + (H - B) + ' Z"/>';
         svg += '<text class="c-val" x="' + cx + '" y="' + (y0 - 7) + '" text-anchor="middle">' + n + '</text>';
-        svg += '<rect class="c-hit" x="' + (cx - slot / 2 + 4) + '" y="' + T / 2 + '" width="' + (slot - 8) + '" height="' + (H - B - T / 2) + '" data-tip="' + esc(b.label + ': ' + b.names.join(', ')) + '"/>';
+        svg += '<rect class="c-hit" x="' + (cx - slot / 2 + 4) + '" y="' + T / 2 + '" width="' + (slot - 8) + '" height="' + (H - B - T / 2) + '" data-act="grade-bar" data-final="' + b.key + '" data-ids="' + esc(b.ids.join(',')) + '" role="button" aria-label="' + esc(gradeBarLabel(b.key)) + '"/>';
+        svg += '</g>';
       }
       svg += '<text class="c-axis-label" x="' + cx + '" y="' + (H - 8) + '" text-anchor="middle">' + b.label + '</text>';
     });
@@ -1345,6 +1347,74 @@
       buckets.map(function (b) { return '<tr><td>' + b.label + '</td><td>' + b.names.length + (b.names.length ? ': ' + esc(b.names.join(', ')) : '') + '</td></tr>'; }).join('') + '</table></div>';
     return '<section class="card"><div class="card-head"><h3>Your final grades</h3><span class="card-note">' + plural(total, 'finished course') + '</span></div><div class="chart">' + svg + table + '</div>' +
       tipHTML('chart-cols', 'Tap a column to see which courses.', 'terms') + '</section>';
+  }
+
+  function gradeBarLabel(key) { return +key === 6 ? 'Courses with a final of 6 or less' : 'Courses with a final of ' + key; }
+
+  // ---------- Tap a final-grades bar: its courses in a card that grows out of the bar ----------
+
+  function closeGradePop(instant) {
+    document.querySelectorAll('.gb-pop').forEach(function (pop) {
+      var chart = pop.parentNode;
+      if (chart) { chart.classList.remove('has-pick'); chart.querySelectorAll('.c-col.is-picked').forEach(function (g) { g.classList.remove('is-picked'); }); }
+      if (instant || reducedMotion()) { pop.remove(); return; }
+      pop.classList.remove('is-open');
+      pop.classList.add('is-leaving');
+      setTimeout(function () { pop.remove(); }, 200);
+    });
+  }
+
+  function openGradePop(hit) {
+    var chart = hit.closest('.chart');
+    var key = hit.dataset.final;
+    var cur = chart.querySelector('.gb-pop:not(.is-leaving)');
+    closeGradePop();
+    if (cur && cur._key === key) return;
+    var courses = hit.dataset.ids.split(',').map(courseById).filter(Boolean);
+    var order = {};
+    data.terms.forEach(function (t) { order[t.id] = t.order; });
+    courses.sort(function (a, b) { return (order[b.termId] || 0) - (order[a.termId] || 0) || (result(b).raw || 0) - (result(a).raw || 0); });
+    var pop = document.createElement('div');
+    pop.className = 'gb-pop';
+    pop._key = key;
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', gradeBarLabel(key));
+    pop.innerHTML = courses.map(function (c) {
+      var r = result(c);
+      return '<button class="gb-row" data-act="gb-open" data-id="' + c.id + '" data-morph-id="c:' + c.id + '">' +
+        '<span class="gb-name"><span class="row-title">' + esc(c.name) + '</span><small>' + esc(termLabel(termById(c.termId))) + '</small></span>' +
+        pairHTML(isNum(r.raw) ? r.raw : r.final, thr(c), 'is-final') + '</button>';
+    }).join('');
+    chart.appendChild(pop);
+    chart.classList.add('has-pick');
+    var col = chart.querySelector('.c-col[data-col="' + key + '"]');
+    if (col) col.classList.add('is-picked');
+
+    // Above the bar when it fits on screen, otherwise below the chart.
+    var cr = chart.getBoundingClientRect();
+    var bar = (col && col.querySelector('.c-bar') || hit).getBoundingClientRect();
+    var w = Math.min(272, cr.width);
+    pop.style.width = w + 'px';
+    var cx = bar.left + bar.width / 2 - cr.left;
+    var left = Math.max(0, Math.min(cr.width - w, cx - w / 2));
+    pop.style.left = left + 'px';
+    var h = pop.offsetHeight;
+    var topSafe = 70;
+    var above = bar.top - h - 10 >= topSafe;
+    if (above) {
+      pop.style.top = (bar.top - cr.top - h - 10) + 'px';
+      pop.style.transformOrigin = (cx - left) + 'px calc(100% + 10px)';
+    } else {
+      pop.style.top = (cr.height + 6) + 'px';
+      pop.style.transformOrigin = (cx - left) + 'px -' + (cr.bottom - bar.top + 6) + 'px';
+    }
+    void pop.offsetWidth;
+    pop.classList.add('is-open');
+    if (!above) {
+      // Keep the whole card on screen.
+      var pr = pop.getBoundingClientRect(), room = window.innerHeight - 110;
+      if (pr.bottom > room) window.scrollBy({ top: pr.bottom - room, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    }
   }
 
   function progressHTML() {
@@ -1990,10 +2060,10 @@
     hideImpact();
     var bd = document.createElement('div');
     bd.className = 'sheet-backdrop';
-    bd.innerHTML = '<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-handle"></div>' + html + '</div>';
+    bd.innerHTML = '<div class="sheet-shade"></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-handle"></div>' + html + '</div>';
     bd._acts = {}; bd._segs = {}; bd._sws = {};
     document.body.appendChild(bd);
-    bd.addEventListener('click', function (e) { if (e.target === bd) closeSheet(bd); });
+    bd.addEventListener('click', function (e) { if (e.target === bd || e.target.classList.contains('sheet-shade')) closeSheet(bd); });
     void bd.offsetWidth;
     bd.classList.add('is-open');
     wireSheetDrag(bd);
@@ -2005,64 +2075,80 @@
   // from anywhere in the sheet while its content is scrolled to the top; a pull that's far
   // enough (a third of the sheet) or quick enough closes it, anything less springs back.
   // Sideways moves and scrolling up through the content are left alone.
+  // Kept cheap for every frame: while held, the sheet drops its live blur for the same color
+  // solid (blurring what's behind a moving sheet is the costliest thing a phone can draw),
+  // the dimmed background is its own layer that only changes opacity, and both move by GPU
+  // transforms. Letting go carries the finger's speed into the glide out or back.
   function wireSheetDrag(bd) {
-    var sheet = bd.querySelector('.sheet');
+    var sheet = bd.querySelector('.sheet'), shade = bd.querySelector('.sheet-shade');
     var st = null;
     sheet.addEventListener('touchstart', function (e) {
       if (e.touches.length !== 1 || bd._closing || e.target.closest('input[type="range"], textarea, select')) { st = null; return; }
       var t = e.touches[0];
-      st = { x: t.clientX, y: t.clientY, drag: false, dy: 0, v: 0, lastY: t.clientY, lastT: e.timeStamp, h: sheet.offsetHeight };
+      st = { x: t.clientX, y: t.clientY, drag: false, dy: 0, v: 0, pts: [[t.clientY, e.timeStamp]], h: sheet.offsetHeight };
     }, { passive: true });
     sheet.addEventListener('touchmove', function (e) {
       if (!st) return;
       var t = e.touches[0], dx = t.clientX - st.x, dy = t.clientY - st.y;
       if (!st.drag) {
         if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) { st = null; return; }
-        if (dy < -4 || sheet.scrollTop > 0) { st = null; return; }
-        if (dy < 4) return;
-        st.drag = true; st.y0 = t.clientY;
+        if (dy < -3 || sheet.scrollTop > 0) { st = null; return; }
+        if (dy < 3) return;
+        st.drag = true;
+        bd.classList.add('is-dragging');
         sheet.style.transition = 'none';
-        bd.style.transition = 'none';
+        shade.style.transition = 'none';
       }
       if (e.cancelable) e.preventDefault();
-      if (e.timeStamp > st.lastT) st.v = 0.8 * ((t.clientY - st.lastY) / (e.timeStamp - st.lastT)) + 0.2 * st.v;
-      st.lastY = t.clientY; st.lastT = e.timeStamp;
-      var d = t.clientY - st.y0;
+      st.pts.push([t.clientY, e.timeStamp]);
+      if (st.pts.length > 6) st.pts.shift();
       // Past the top it barely moves, so it feels held in place rather than stuck.
-      st.dy = d >= 0 ? d : -Math.sqrt(-d) * 2;
+      st.dy = dy >= 0 ? dy : -Math.sqrt(-dy) * 2;
       sheet.style.transform = 'translate3d(0,' + st.dy + 'px,0)';
-      bd.style.setProperty('--shade', String(Math.max(0, 1 - Math.max(0, st.dy) / st.h)));
+      shade.style.opacity = String(Math.max(0, 1 - Math.max(0, st.dy) / st.h));
     }, { passive: false });
+    // Speed over the last ~100ms of the pull, in px per ms (down is positive).
+    function speed(s, now) {
+      var pts = s.pts.filter(function (p) { return now - p[1] < 100; });
+      if (pts.length < 2) return 0;
+      var a = pts[0], b = pts[pts.length - 1];
+      return b[1] > a[1] ? (b[0] - a[0]) / (b[1] - a[1]) : 0;
+    }
     function end(e) {
       if (!st) return;
       var s = st; st = null;
       if (!s.drag) return;
-      // A finger that stopped before lifting isn't a flick.
-      if (e.timeStamp - s.lastT > 90) s.v = 0;
-      bd.style.transition = '';
-      if (s.dy > s.h * 0.33 || (s.v > 0.45 && s.dy > 24)) {
+      var v = speed(s, e.timeStamp);
+      // The blur comes back only once the sheet is at rest again (never while it moves).
+      if (s.dy > s.h * 0.33 || (v > 0.4 && s.dy > 20)) {
         var a = document.activeElement;
         if (a && sheet.contains(a) && a.blur) a.blur();
-        // Leaves at the finger's own speed.
-        var ms = Math.round(Math.min(320, Math.max(160, (s.h - s.dy) / Math.max(s.v, 1.2))));
-        sheet.style.transition = 'transform ' + ms + 'ms cubic-bezier(0.25, 0.8, 0.4, 1)';
-        sheet.style.transform = 'translate3d(0,100%,0)';
-        bd.style.setProperty('--shade', '0');
-        closeSheet(bd);
+        var left = s.h - s.dy + 40;
+        var vv = Math.max(v, 0.9);
+        var ms = Math.round(Math.min(340, Math.max(170, left / vv * 1.5)));
+        // The curve starts at the finger's speed and eases out to the bottom.
+        var k = Math.min(1, vv * ms / left * 0.35);
+        sheet.style.transition = 'transform ' + ms + 'ms cubic-bezier(0.35, ' + k.toFixed(2) + ', 0.6, 1)';
+        sheet.style.transform = 'translate3d(0,calc(100% + 40px),0)';
+        shade.style.transition = 'opacity ' + ms + 'ms linear';
+        shade.style.opacity = '0';
+        closeSheet(bd, ms);
       } else {
-        sheet.style.transition = '';
+        sheet.style.transition = 'transform 420ms cubic-bezier(0.2, 0.9, 0.25, 1)';
         sheet.style.transform = '';
-        bd.style.removeProperty('--shade');
+        shade.style.transition = 'opacity 300ms ease';
+        shade.style.opacity = '';
+        setTimeout(function () { if (!bd._closing) { sheet.style.transition = ''; shade.style.transition = ''; bd.classList.remove('is-dragging'); } }, 440);
       }
     }
     sheet.addEventListener('touchend', end);
     sheet.addEventListener('touchcancel', end);
   }
-  function closeSheet(bd) {
+  function closeSheet(bd, ms) {
     if (!bd || bd._closing) return;
     bd._closing = true;
     bd.classList.remove('is-open');
-    setTimeout(function () { bd.remove(); }, 380);
+    setTimeout(function () { bd.remove(); }, Math.max(380, (ms || 0) + 40));
   }
   function q(bd, sel) { return bd.querySelector(sel); }
   function val(bd, sel) { var n = q(bd, sel); return n ? n.value : ''; }
@@ -3008,6 +3094,12 @@
       set(!it.done);
       showToast(it.done ? it.name + ' · pending grade' : it.name + ' · not done yet', { action: 'Undo', onAction: function () { set(!it.done); } });
     },
+    'grade-bar': function (el) { openGradePop(el); },
+    'gb-open': function (el) {
+      var id = el.dataset.id;
+      closeGradePop(true);
+      push('course', id, el);
+    },
     'try-reset': function (el) {
       var screen = el.closest('.screen');
       if (screen) screen._trial = {};
@@ -3134,6 +3226,7 @@
 
   document.addEventListener('click', function (e) {
     if (Date.now() - holdFiredAt < 700 && e.target.closest('.up-open')) { e.preventDefault(); e.stopPropagation(); return; }
+    if (document.querySelector('.gb-pop') && !e.target.closest('.gb-pop, [data-act="grade-bar"]')) closeGradePop();
     var tipTarget = e.target.closest('.chart [data-tip]');
     document.querySelectorAll('.chart-tip').forEach(function (t) { if (!tipTarget || t.parentNode !== tipTarget.closest('.chart')) t.remove(); });
     if (tipTarget) { showChartTip(tipTarget); return; }

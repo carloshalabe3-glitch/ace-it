@@ -353,6 +353,8 @@
   P(/^Grade for (.+)$/, function (m, a) { return 'Calificación de ' + a; });
   P(/^Try a grade for (.+)$/, function (m, a) { return 'Prueba una calificación para ' + a; });
   P(/^Slide a grade for (.+)$/, function (m, a) { return 'Desliza una calificación para ' + a; });
+  P(/^Courses with a final of 6 or less$/, 'Materias con final de 6 o menos');
+  P(/^Courses with a final of (\d+)$/, 'Materias con final de $1');
   P(/^Official final for (.+)$/, function (m, a) { return 'Final oficial de ' + a; });
   P(/^Expected (.+)$/, function (m, a) { return 'Esperada ' + a.replace(/(\d+) items? pending/, function (x, n) { return n + ' ' + pl(n, 'pendiente', 'pendientes'); }).replace('owed points', 'puntos que te deben').replace('estimate', 'estimación').replace('not counted', 'no cuenta'); });
   P(/^(.+)\. Type each final as the school posts it, and leave the rest blank for later\.$/, function (m, t) { return I.tr(t) + '. Escribe cada final cuando la escuela la publique y deja el resto en blanco para después.'; });

@@ -692,17 +692,18 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .sheet-backdrop {
   position: fixed; inset: 0; z-index: 75;
   display: flex; align-items: flex-end;
-  background: rgba(26, 20, 20, 0);
-  transition: background var(--t-med) var(--ease-out);
 }
-.sheet-backdrop.is-open { background: rgba(26, 20, 20, calc(0.32 * var(--shade, 1))); }
-:where([data-theme="dark"]) .sheet-backdrop.is-open { background: rgba(0, 0, 0, calc(0.55 * var(--shade, 1))); }
+/* The dim behind a sheet is its own layer that only fades, so a pull never repaints the screen. */
+.sheet-shade { position: absolute; inset: 0; background: rgba(26, 20, 20, 0.32); opacity: 0; transition: opacity var(--t-med) var(--ease-out); will-change: opacity; }
+:where([data-theme="dark"]) .sheet-shade { background: rgba(0, 0, 0, 0.55); }
+.sheet-backdrop.is-open .sheet-shade { opacity: 1; }
 .sheet {
   width: 100%; max-width: 560px; margin: 0 auto;
   border-radius: 24px 24px 0 0;
   padding: 0.6rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
   max-height: 90vh; max-height: 90dvh;
-  overflow-y: auto; overscroll-behavior: contain;
+  overflow-y: auto; overscroll-behavior: none;
+  position: relative;
   background: var(--glass-sheet);
   -webkit-backdrop-filter: blur(30px) saturate(180%);
   backdrop-filter: blur(30px) saturate(180%);
@@ -713,6 +714,8 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 }
 :where([data-theme="dark"]) .sheet { box-shadow: var(--glass-shine), 0 -10px 40px -14px rgba(0, 0, 0, 0.7); }
 .sheet-backdrop.is-open .sheet { transform: none; transition: transform var(--t-smooth) var(--spring-snappy); }
+/* While held: the same color, solid, without the live blur; moving a blurred sheet is what stutters. */
+.sheet-backdrop.is-dragging .sheet { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--sheet-solid); will-change: transform; }
 .sheet-handle { width: 38px; height: 5px; border-radius: 3px; background: var(--ink-mute); opacity: 0.45; margin: 0 auto 1rem; }
 .sheet h2 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 0.4rem; }
 .sheet-text { font-size: 0.92rem; color: var(--ink-soft); line-height: 1.55; margin-bottom: 1rem; }
@@ -842,6 +845,26 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .c-bar { fill: var(--accent); }
 .c-base { stroke: var(--line-strong); stroke-width: 1; }
 .c-hit { fill: transparent; cursor: pointer; }
+/* Tapping a final-grades bar: the others step back, and its courses grow out of it. */
+.c-col { transition: opacity 220ms ease; }
+.chart.has-pick .c-col:not(.is-picked) { opacity: 0.25; }
+.chart.has-pick .c-axis-label { transition: opacity 220ms ease; }
+.gb-pop { position: absolute; z-index: 6; display: flex; flex-direction: column; padding: 0.3rem; border-radius: 20px;
+  background: color-mix(in srgb, var(--sheet-solid) 97%, transparent); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: var(--glass-shine), 0 22px 44px -14px rgba(26, 20, 20, 0.42), 0 0 0 0.5px var(--line);
+  max-height: 46vh; overflow-y: auto; overscroll-behavior: contain;
+  opacity: 0; transform: scale(0.18); transition: transform 180ms ease-in, opacity 160ms ease-in; }
+.gb-pop.is-open { opacity: 1; transform: none; transition: transform 480ms var(--spring-bouncy), opacity 160ms ease-out; }
+:where([data-theme="dark"]) .gb-pop { box-shadow: var(--glass-shine), 0 18px 40px -16px rgba(0, 0, 0, 0.8), 0 0 0 0.5px var(--line); }
+.gb-row { display: flex; align-items: center; gap: 0.75rem; width: 100%; text-align: left; padding: 0.6rem 0.7rem; border-radius: 14px; background: none; border: none; color: inherit; font: inherit; cursor: pointer; }
+.gb-row { position: relative; }
+.gb-row + .gb-row::before { content: ''; position: absolute; left: 0.7rem; right: 0.7rem; top: 0; height: 1px; background: var(--line); transform: scaleY(0.5); }
+.gb-row:active { background: var(--surface-2); }
+.gb-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.gb-name .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gb-name small { color: var(--ink-soft); font-size: 0.78rem; margin-top: 0.1rem; }
+.gb-row .pair { font-size: 0.95rem; flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) { .gb-pop, .gb-pop.is-open { transition: opacity 120ms; transform: none; } }
 .chart-tip { position: absolute; z-index: 5; transform: translate(-50%, calc(-100% - 8px)); max-width: 260px; width: max-content; background: var(--ink); color: var(--bg); font-size: 0.78rem; font-weight: 500; line-height: 1.4; padding: 0.4rem 0.65rem; border-radius: 9px; box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.5); pointer-events: none; animation: screenIn 160ms var(--ease-out); }
 :where([data-theme="dark"]) .chart-tip { background: #3A3234; color: var(--ink); }
 .up-sub { flex-direction: column; align-items: flex-start; gap: 0.05rem; }
