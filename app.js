@@ -790,14 +790,18 @@
       if (!ui.stack.length || morph || e.touches.length !== 1 || document.querySelector('.sheet-backdrop') || e.touches[0].clientX > 24) return;
       tracking = true; locked = false; dx = 0; speed = 0;
       startX = lastX = e.touches[0].clientX; startY = e.touches[0].clientY; lastT = e.timeStamp;
-      // Listened to only while a swipe from the edge is going: a page-wide touchmove that may
-      // cancel scrolling makes the phone wait on every touch everywhere (the Try grades track too).
-      document.addEventListener('touchmove', move, { passive: false });
     }, { passive: true });
+    // Always listening (and able to cancel scrolling), so the phone asks before it scrolls the
+    // page: added only once a swipe began, it came too late and the page behind scrolled along
+    // with the swipe ("double screen"). It returns at once for every other touch.
+    document.addEventListener('touchmove', move, { passive: false });
     function move(e) {
       if (!tracking) return;
       var x = e.touches[0].clientX, mx = x - startX, my = e.touches[0].clientY - startY;
       if (!locked) {
+        // A touch that starts at the very left edge belongs to the swipe from its first move,
+        // so the page never starts scrolling under it.
+        if (e.cancelable) e.preventDefault();
         if (Math.abs(mx) < 6 && Math.abs(my) < 6) return;
         if (Math.abs(my) > Math.abs(mx)) { tracking = false; return; }
         if (reducedMotion()) { tracking = false; closeTop(); return; }
@@ -821,7 +825,6 @@
       paintMorph(m);
     }
     function end(e) {
-      document.removeEventListener('touchmove', move, { passive: false });
       if (!tracking) return;
       tracking = false;
       var m = morph;
