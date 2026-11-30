@@ -1417,6 +1417,27 @@
     }
   }
 
+  // On iPhone a press that's held too long never becomes a click, so the bars open when the
+  // finger lifts: a quick tap and a press-and-hold both work. A finger that moved (a scroll)
+  // doesn't count.
+  var gradeBarLiftAt = 0;
+  function wireGradeBars() {
+    var down = null;
+    document.addEventListener('pointerdown', function (e) {
+      var hit = e.target.closest && e.target.closest('[data-act="grade-bar"]');
+      down = hit ? { el: hit, id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+    }, true);
+    document.addEventListener('pointercancel', function () { down = null; }, true);
+    document.addEventListener('pointerup', function (e) {
+      var d = down; down = null;
+      if (!d || e.pointerId !== d.id || e.pointerType === 'mouse') return;
+      if (Math.abs(e.clientX - d.x) > 10 || Math.abs(e.clientY - d.y) > 10) return;
+      if (!document.contains(d.el)) return;
+      gradeBarLiftAt = Date.now();
+      openGradePop(d.el);
+    }, true);
+  }
+
   function progressHTML() {
     var pts = cumulativeSeries();
     if (!pts.length) return '';
@@ -3094,7 +3115,12 @@
       set(!it.done);
       showToast(it.done ? it.name + ' · pending grade' : it.name + ' · not done yet', { action: 'Undo', onAction: function () { set(!it.done); } });
     },
-    'grade-bar': function (el) { openGradePop(el); },
+    'grade-bar': function (el, e) {
+      // Already opened by the finger lifting (see wireGradeBars); a click from a mouse or
+      // the keyboard still works on its own.
+      if (e && Date.now() - gradeBarLiftAt < 800) return;
+      openGradePop(el);
+    },
     'gb-open': function (el) {
       var id = el.dataset.id;
       closeGradePop(true);
@@ -3326,6 +3352,7 @@
   wireTabBar();
   wireEdgeSwipe();
   wireTryTracks();
+  wireGradeBars();
   wireHold();
   I.watch(document);
   if (history.state && history.state.ace) history.replaceState(null, '');
