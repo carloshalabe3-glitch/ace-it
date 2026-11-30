@@ -2103,22 +2103,40 @@
   function wireSheetDrag(bd) {
     var sheet = bd.querySelector('.sheet'), shade = bd.querySelector('.sheet-shade');
     var st = null;
+    // Nothing behind an open sheet may move: a drag on the dim area, or one that runs off the
+    // sheet, would otherwise pull the whole app page down behind it (the "double screen").
+    bd.addEventListener('touchmove', function (e) {
+      if (!sheet.contains(e.target) && e.cancelable) e.preventDefault();
+    }, { passive: false });
     sheet.addEventListener('touchstart', function (e) {
+      if (st && st.drag) end(e);   // a lift that never arrived: finish that pull first
       if (e.touches.length !== 1 || bd._closing || e.target.closest('input[type="range"], textarea, select')) { st = null; return; }
       var t = e.touches[0];
-      st = { x: t.clientX, y: t.clientY, drag: false, dy: 0, v: 0, pts: [[t.clientY, e.timeStamp]], h: sheet.offsetHeight };
+      st = { x: t.clientX, y: t.clientY, drag: false, dy: 0, v: 0, pts: [[t.clientY, e.timeStamp]], h: sheet.offsetHeight,
+        canScroll: sheet.scrollHeight > sheet.clientHeight + 1 };
     }, { passive: true });
     sheet.addEventListener('touchmove', function (e) {
-      if (!st) return;
+      if (!st) {
+        // A sheet with nothing to scroll never hands a touch to the page behind it.
+        if (sheet.scrollHeight <= sheet.clientHeight + 1 && e.cancelable) e.preventDefault();
+        return;
+      }
       var t = e.touches[0], dx = t.clientX - st.x, dy = t.clientY - st.y;
       if (!st.drag) {
+        // Claimed from the very first pixel: once the phone starts scrolling something with
+        // this touch it can't be taken back, so a pull at the top is never offered to it.
+        var atTop = sheet.scrollTop <= 0;
+        if (e.cancelable && (!st.canScroll || (atTop && dy >= 0))) e.preventDefault();
         if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) { st = null; return; }
-        if (dy < -3 || sheet.scrollTop > 0) { st = null; return; }
-        if (dy < 3) return;
+        if (st.canScroll && (dy < -3 || !atTop)) { st = null; return; }
+        if (Math.abs(dy) < 3) return;
         st.drag = true;
         bd.classList.add('is-dragging');
         sheet.style.transition = 'none';
         shade.style.transition = 'none';
+        // Safety net: wherever the finger lifts, the pull still ends.
+        document.addEventListener('touchend', end, true);
+        document.addEventListener('touchcancel', end, true);
       }
       if (e.cancelable) e.preventDefault();
       st.pts.push([t.clientY, e.timeStamp]);
@@ -2137,8 +2155,11 @@
     }
     function end(e) {
       if (!st) return;
+      if (e.touches && e.touches.length && e.type !== 'touchstart') return;   // another finger still down
       var s = st; st = null;
       if (!s.drag) return;
+      document.removeEventListener('touchend', end, true);
+      document.removeEventListener('touchcancel', end, true);
       var v = speed(s, e.timeStamp);
       // The blur comes back only once the sheet is at rest again (never while it moves).
       if (s.dy > s.h * 0.33 || (v > 0.4 && s.dy > 20)) {

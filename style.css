@@ -694,7 +694,7 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
   display: flex; align-items: flex-end;
 }
 /* The dim behind a sheet is its own layer that only fades, so a pull never repaints the screen. */
-.sheet-shade { position: absolute; inset: 0; background: rgba(26, 20, 20, 0.32); opacity: 0; transition: opacity var(--t-med) var(--ease-out); will-change: opacity; }
+.sheet-shade { touch-action: none; position: absolute; inset: 0; background: rgba(26, 20, 20, 0.32); opacity: 0; transition: opacity var(--t-med) var(--ease-out); will-change: opacity; }
 :where([data-theme="dark"]) .sheet-shade { background: rgba(0, 0, 0, 0.55); }
 .sheet-backdrop.is-open .sheet-shade { opacity: 1; }
 .sheet {
