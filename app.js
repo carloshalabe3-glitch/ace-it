@@ -2081,116 +2081,20 @@
     hideImpact();
     var bd = document.createElement('div');
     bd.className = 'sheet-backdrop';
-    bd.innerHTML = '<div class="sheet-shade"></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-handle"></div>' + html + '</div>';
+    bd.innerHTML = '<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-handle"></div>' + html + '</div>';
     bd._acts = {}; bd._segs = {}; bd._sws = {};
     document.body.appendChild(bd);
-    bd.addEventListener('click', function (e) { if (e.target === bd || e.target.classList.contains('sheet-shade')) closeSheet(bd); });
+    bd.addEventListener('click', function (e) { if (e.target === bd) closeSheet(bd); });
     void bd.offsetWidth;
     bd.classList.add('is-open');
-    wireSheetDrag(bd);
     if (setup) setup(bd);
     return bd;
   }
-
-  // Pull a sheet down to close it, like iPhone's own sheets. It works from the handle or
-  // from anywhere in the sheet while its content is scrolled to the top; a pull that's far
-  // enough (a third of the sheet) or quick enough closes it, anything less springs back.
-  // Sideways moves and scrolling up through the content are left alone.
-  // Kept cheap for every frame: while held, the sheet drops its live blur for the same color
-  // solid (blurring what's behind a moving sheet is the costliest thing a phone can draw),
-  // the dimmed background is its own layer that only changes opacity, and both move by GPU
-  // transforms. Letting go carries the finger's speed into the glide out or back.
-  function wireSheetDrag(bd) {
-    var sheet = bd.querySelector('.sheet'), shade = bd.querySelector('.sheet-shade');
-    var st = null;
-    // Nothing behind an open sheet may move: a drag on the dim area, or one that runs off the
-    // sheet, would otherwise pull the whole app page down behind it (the "double screen").
-    bd.addEventListener('touchmove', function (e) {
-      if (!sheet.contains(e.target) && e.cancelable) e.preventDefault();
-    }, { passive: false });
-    sheet.addEventListener('touchstart', function (e) {
-      if (st && st.drag) end(e);   // a lift that never arrived: finish that pull first
-      if (e.touches.length !== 1 || bd._closing || e.target.closest('input[type="range"], textarea, select')) { st = null; return; }
-      var t = e.touches[0];
-      st = { x: t.clientX, y: t.clientY, drag: false, dy: 0, v: 0, pts: [[t.clientY, e.timeStamp]], h: sheet.offsetHeight,
-        canScroll: sheet.scrollHeight > sheet.clientHeight + 1 };
-    }, { passive: true });
-    sheet.addEventListener('touchmove', function (e) {
-      if (!st) {
-        // A sheet with nothing to scroll never hands a touch to the page behind it.
-        if (sheet.scrollHeight <= sheet.clientHeight + 1 && e.cancelable) e.preventDefault();
-        return;
-      }
-      var t = e.touches[0], dx = t.clientX - st.x, dy = t.clientY - st.y;
-      if (!st.drag) {
-        // Claimed from the very first pixel: once the phone starts scrolling something with
-        // this touch it can't be taken back, so a pull at the top is never offered to it.
-        var atTop = sheet.scrollTop <= 0;
-        if (e.cancelable && (!st.canScroll || (atTop && dy >= 0))) e.preventDefault();
-        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) { st = null; return; }
-        if (st.canScroll && (dy < -3 || !atTop)) { st = null; return; }
-        if (Math.abs(dy) < 3) return;
-        st.drag = true;
-        bd.classList.add('is-dragging');
-        sheet.style.transition = 'none';
-        shade.style.transition = 'none';
-        // Safety net: wherever the finger lifts, the pull still ends.
-        document.addEventListener('touchend', end, true);
-        document.addEventListener('touchcancel', end, true);
-      }
-      if (e.cancelable) e.preventDefault();
-      st.pts.push([t.clientY, e.timeStamp]);
-      if (st.pts.length > 6) st.pts.shift();
-      // Past the top it barely moves, so it feels held in place rather than stuck.
-      st.dy = dy >= 0 ? dy : -Math.sqrt(-dy) * 2;
-      sheet.style.transform = 'translate3d(0,' + st.dy + 'px,0)';
-      shade.style.opacity = String(Math.max(0, 1 - Math.max(0, st.dy) / st.h));
-    }, { passive: false });
-    // Speed over the last ~100ms of the pull, in px per ms (down is positive).
-    function speed(s, now) {
-      var pts = s.pts.filter(function (p) { return now - p[1] < 100; });
-      if (pts.length < 2) return 0;
-      var a = pts[0], b = pts[pts.length - 1];
-      return b[1] > a[1] ? (b[0] - a[0]) / (b[1] - a[1]) : 0;
-    }
-    function end(e) {
-      if (!st) return;
-      if (e.touches && e.touches.length && e.type !== 'touchstart') return;   // another finger still down
-      var s = st; st = null;
-      if (!s.drag) return;
-      document.removeEventListener('touchend', end, true);
-      document.removeEventListener('touchcancel', end, true);
-      var v = speed(s, e.timeStamp);
-      // The blur comes back only once the sheet is at rest again (never while it moves).
-      if (s.dy > s.h * 0.33 || (v > 0.4 && s.dy > 20)) {
-        var a = document.activeElement;
-        if (a && sheet.contains(a) && a.blur) a.blur();
-        var left = s.h - s.dy + 40;
-        var vv = Math.max(v, 0.9);
-        var ms = Math.round(Math.min(340, Math.max(170, left / vv * 1.5)));
-        // The curve starts at the finger's speed and eases out to the bottom.
-        var k = Math.min(1, vv * ms / left * 0.35);
-        sheet.style.transition = 'transform ' + ms + 'ms cubic-bezier(0.35, ' + k.toFixed(2) + ', 0.6, 1)';
-        sheet.style.transform = 'translate3d(0,calc(100% + 40px),0)';
-        shade.style.transition = 'opacity ' + ms + 'ms linear';
-        shade.style.opacity = '0';
-        closeSheet(bd, ms);
-      } else {
-        sheet.style.transition = 'transform 420ms cubic-bezier(0.2, 0.9, 0.25, 1)';
-        sheet.style.transform = '';
-        shade.style.transition = 'opacity 300ms ease';
-        shade.style.opacity = '';
-        setTimeout(function () { if (!bd._closing) { sheet.style.transition = ''; shade.style.transition = ''; bd.classList.remove('is-dragging'); } }, 440);
-      }
-    }
-    sheet.addEventListener('touchend', end);
-    sheet.addEventListener('touchcancel', end);
-  }
-  function closeSheet(bd, ms) {
+  function closeSheet(bd) {
     if (!bd || bd._closing) return;
     bd._closing = true;
     bd.classList.remove('is-open');
-    setTimeout(function () { bd.remove(); }, Math.max(380, (ms || 0) + 40));
+    setTimeout(function () { bd.remove(); }, 380);
   }
   function q(bd, sel) { return bd.querySelector(sel); }
   function val(bd, sel) { var n = q(bd, sel); return n ? n.value : ''; }
