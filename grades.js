@@ -162,10 +162,43 @@
     return { slots: slots, warnings: warnings, total: sum(slots.map(function (s) { return s.w; })), categoryTotal: catWeightSum };
   }
 
-  function hasAltWeights(course) {
-    var alt = course && course.altWeights;
-    if (!alt || typeof alt !== 'object') return false;
-    return (course.categories || []).some(function (c) { return isNum(alt[c.id]); });
+  function hasAltGrading(course) {
+    return !!(course && course.mode !== 'single' && course.altGrading && Array.isArray(course.altGrading.categories) && course.altGrading.categories.length);
+  }
+
+  // Which alternative category an item goes in: the one chosen for it, else the one that
+  // shares its own category's id (a copy of it), else the first.
+  function altPlace(course, item, ownCat) {
+    var ag = course.altGrading, ids = ag.categories.map(function (g) { return g.id; });
+    var chosen = ag.place && ag.place[item.id];
+    if (ids.indexOf(chosen) >= 0) return chosen;
+    if (ids.indexOf(ownCat.id) >= 0) return ownCat.id;
+    return ids[0];
+  }
+
+  // The course as it would be under its alternative grading: the same items, sorted into
+  // the alternative categories. An item that stays in the copy of its own category keeps
+  // its custom weight, scaled with the category; one that moves splits its new category
+  // equally with the rest. Returns null without an alternative.
+  function altCourse(course) {
+    if (!hasAltGrading(course)) return null;
+    var copy = JSON.parse(JSON.stringify(course));
+    var cats = copy.altGrading.categories.map(function (g) { return { id: g.id, name: g.name, weight: isNum(g.weight) ? Math.max(0, g.weight) : 0, items: [] }; });
+    var byId = {};
+    cats.forEach(function (g) { byId[g.id] = g; });
+    (copy.categories || []).forEach(function (own) {
+      (own.items || []).forEach(function (it) {
+        var to = byId[altPlace(copy, it, own)];
+        if (isNum(it.weight) && it.weight > 0) {
+          if (to.id === own.id && own.weight > 0) it.weight = it.weight * to.weight / own.weight;
+          else if (to.id !== own.id) it.weight = null;
+        }
+        to.items.push(it);
+      });
+    });
+    copy.categories = cats;
+    copy.altGrading = null;
+    return copy;
   }
 
   // ---------- one course ----------
@@ -512,7 +545,9 @@
     adjustmentTotal: adjustmentTotal,
     hasPendingAdjustments: hasPendingAdjustments,
     weightSlots: weightSlots,
-    hasAltWeights: hasAltWeights,
+    hasAltGrading: hasAltGrading,
+    altPlace: altPlace,
+    altCourse: altCourse,
     computeCourse: computeCourse,
     neededForFinal: neededForFinal,
     neededOnItem: neededOnItem,

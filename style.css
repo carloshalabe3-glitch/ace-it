@@ -573,7 +573,6 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 
 .edit-rows { display: flex; flex-direction: column; gap: 0.5rem; }
 .edit-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 34px; gap: 0.45rem; align-items: center; }
-.edit-row.has-alt { grid-template-columns: minmax(0, 1fr) 68px 68px 34px; }
 .edit-row .input { min-height: 42px; padding: 0.55rem 0.65rem; }
 .edit-row-head { font-size: 0.74rem; color: var(--ink-mute); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .mini-btn { width: 34px; height: 34px; border-radius: 50%; border: none; background: var(--surface-2); color: var(--ink-soft); display: inline-flex; align-items: center; justify-content: center; }
@@ -1040,3 +1039,24 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .setup-alt { display: block; font-size: 0.62em; font-weight: 600; color: var(--ink-soft); letter-spacing: -0.01em; margin-top: 0.35rem; }
 .whatif-open { white-space: nowrap; }
 .whatif-open small { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* ---------- course note ---------- */
+.note-add { display: inline-flex; width: auto; max-width: 100%; align-self: flex-start; align-items: center; gap: 0.35rem; margin-top: 0.75rem; padding: 0.4rem 0.75rem 0.4rem 0.6rem; border-radius: 999px; border: 1px dashed var(--line-strong); background: none; color: var(--ink-soft); font: inherit; font-size: 0.86rem; font-weight: 550; cursor: pointer; }
+.note-add .icon { width: 16px; height: 16px; }
+.note-add:active { background: var(--surface-2); }
+.note-card { display: flex; align-items: flex-start; gap: 0.65rem; width: 100%; margin-top: 0.85rem; padding: 0.8rem 0.95rem; text-align: left; border: none; border-radius: var(--r-l); background: var(--accent-soft); color: var(--ink); font: inherit; cursor: pointer; }
+.note-card:active { transform: scale(0.99); }
+.note-icon { width: 18px; height: 18px; flex-shrink: 0; margin-top: 0.1rem; color: var(--accent-deep); }
+.note-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.93rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
+.note-body small { color: var(--ink-soft); font-size: 0.76rem; }
+.note-input { width: 100%; min-height: 150px; resize: none; line-height: 1.45; margin: 0.4rem 0 0.4rem; }
+.row-note { width: 14px; height: 14px; margin-left: 0.35rem; vertical-align: -2px; color: var(--ink-mute); }
+
+/* ---------- another possible grading ---------- */
+.split > span { display: block; }
+.alt-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.55rem 0; border-top: 1px solid var(--line); }
+.alt-item:first-child { border-top: none; }
+.alt-item-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.alt-item-name small { color: var(--ink-soft); font-size: 0.78rem; }
+.alt-pick { width: 44%; max-width: 190px; flex-shrink: 0; -webkit-appearance: none; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-mute) 50%), linear-gradient(135deg, var(--ink-mute) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 2rem; }

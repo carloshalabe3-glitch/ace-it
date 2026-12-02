@@ -9,7 +9,7 @@
 
   var DATA_KEY = 'aceit.data';
   var PREFIX = 'aceit.';
-  var SCHEMA_VERSION = 1;
+  var SCHEMA_VERSION = 2;
   var APP_ID = 'ace-it';
 
   // localStorage in the browser; an in-memory stand-in in Node or if storage is blocked.
@@ -68,6 +68,26 @@
       d = d && typeof d === 'object' ? d : {};
       d.schemaVersion = 1;
       return d;
+    },
+    // The old alternative split (other % for the same categories) becomes a full
+    // alternative grading: its own categories (copies, same ids, the alternative %),
+    // every item staying in its own category.
+    function v1to2(d) {
+      (Array.isArray(d.courses) ? d.courses : []).forEach(function (c) {
+        if (!c || typeof c !== 'object') return;
+        var alt = c.altWeights && typeof c.altWeights === 'object' ? c.altWeights : null;
+        var cats = Array.isArray(c.categories) ? c.categories.filter(Boolean) : [];
+        var any = alt && cats.some(function (g) { return isNum(alt[g.id]); });
+        if (c.weightsUnconfirmed === true && any) {
+          c.altGrading = {
+            categories: cats.map(function (g) { return { id: g.id, name: g.name, weight: isNum(alt[g.id]) ? alt[g.id] : g.weight }; }),
+            place: {}
+          };
+        }
+        delete c.altWeights;
+        delete c.weightsUnconfirmed;
+      });
+      return d;
     }
   ];
 
@@ -116,15 +136,28 @@
     };
   }
 
+  // Another way the teacher might grade the course: its own categories, and which of
+  // them each item goes in (items not listed go to the category with their own
+  // category's id, else the first one).
+  function normAltGrading(a) {
+    if (!a || typeof a !== 'object' || !Array.isArray(a.categories)) return null;
+    var cats = a.categories.filter(function (g) { return g && typeof g === 'object'; }).map(function (g) {
+      return { id: str(g.id) || uid('g'), name: str(g.name, 'Category'), weight: isNum(g.weight) ? Math.max(0, g.weight) : 0 };
+    });
+    if (!cats.length) return null;
+    var ids = cats.map(function (g) { return g.id; });
+    var place = {};
+    var src = a.place && typeof a.place === 'object' ? a.place : {};
+    Object.keys(src).forEach(function (k) { if (ids.indexOf(src[k]) >= 0) place[k] = src[k]; });
+    return { categories: cats, place: place };
+  }
+
   function normCourse(c, termIds, defaultThreshold) {
     var mode = c.mode === 'single' ? 'single' : 'weighted';
     var cats = (Array.isArray(c.categories) ? c.categories : []).filter(Boolean).map(normCategory);
-    var alt = null;
-    if (c.altWeights && typeof c.altWeights === 'object') {
-      alt = {};
-      cats.forEach(function (cat) { if (isNum(c.altWeights[cat.id])) alt[cat.id] = Math.max(0, c.altWeights[cat.id]); });
-      if (!Object.keys(alt).length) alt = null;
-    }
+    var alt = normAltGrading(c.altGrading);
+    var note = c.note && typeof c.note === 'object' && str(c.note.text).trim()
+      ? { text: str(c.note.text).slice(0, 4000), at: isNum(c.note.at) ? c.note.at : Date.now() } : null;
     var s = c.single && typeof c.single === 'object' ? c.single : {};
     var r = c.rounding && typeof c.rounding === 'object' ? c.rounding : {};
     return {
@@ -138,8 +171,8 @@
       done: c.done === true,
       posted: numOrNull(c.posted),
       categories: cats,
-      weightsUnconfirmed: c.weightsUnconfirmed === true,
-      altWeights: alt,
+      altGrading: mode === 'weighted' ? alt : null,
+      note: note,
       expectedPending: numOrNull(c.expectedPending),
       single: { expected: numOrNull(s.expected), low: numOrNull(s.low), high: numOrNull(s.high) },
       adjustments: normAdjustments(c.adjustments),

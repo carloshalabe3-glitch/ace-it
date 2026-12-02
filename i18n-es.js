@@ -425,4 +425,33 @@
   P(/^([\d.]+) ([A-Za-z][A-Za-z ]*)$/, function (m, n, w) { return n + ' ' + I.tr(w); });
   P(/^([A-Za-z][A-Za-z ]*?) ([\d.]+)$/, function (m, w, n) { return I.tr(w) + ' ' + n; });
   P(/^(\d+) courses in this term$/, function (m, n) { return courses(n) + ' en este periodo'; });
+
+  // Course notes and another possible grading (Dec 2026).
+  I.add({
+    'Grading unconfirmed': 'Calificación sin confirmar',
+    'Add note': 'Agregar nota',
+    'Note': 'Nota',
+    'Anything to remember about this class': 'Lo que quieras recordar de esta materia',
+    'Note deleted': 'Nota eliminada',
+    'Two possible gradings': 'Dos formas de calificar',
+    'Option B': 'Opción B',
+    'Another possible grading': 'Otra forma de calificar',
+    'If you’re not sure how it’s graded': 'Si no sabes bien cómo califican',
+    'For when you’re not sure how the teacher grades it. It’s only compared on the Forecast tab; your averages keep using the current grading.':
+      'Para cuando no sabes bien cómo califica el profesor. Solo se compara en Pronóstico; tus promedios siguen usando la forma actual.',
+    'Categories': 'Categorías',
+    'Where each item goes': 'Dónde va cada elemento',
+    'New category': 'Nueva categoría',
+    'No items yet. Items you add later go in the category with the same name.': 'Aún no hay elementos. Los que agregues después van en la categoría con el mismo nombre.',
+    'Other grading removed': 'Otra forma de calificar eliminada'
+  });
+  // Tried before the general patterns above, which would otherwise catch these first.
+  [
+    [/^Edited (.+)$/, function (m, d) { return 'Editada el ' + d; }],
+    [/^The rounded final is (\d+) now, (\d+) with option B\.$/, 'La final redondeada es $1 ahora y $2 con la opción B.'],
+    [/^Now in (.+)$/, 'Ahora en $1'],
+    [/^Category for (.+)$/, 'Categoría para $1'],
+    [/^Remove ([^?]+)$/, 'Quitar $1'],
+    [/^Total ([\d.]+)%$/, 'Total $1%']
+  ].reverse().forEach(function (p) { I.ES_PATTERNS.unshift(p); });
 })(typeof I18N !== 'undefined' ? I18N : (typeof module === 'object' ? require('./i18n.js') : null));

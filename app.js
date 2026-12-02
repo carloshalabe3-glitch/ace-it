@@ -21,6 +21,8 @@
     data.courses.forEach(function (c) {
       list.push(c.name, c.professor);
       (c.adjustments || []).forEach(function (a) { list.push(a.label); });
+      if (c.altGrading) c.altGrading.categories.forEach(function (g) { list.push(g.name); });
+      if (c.note) list.push(c.note.text);
       (c.categories || []).forEach(function (g) {
         list.push(g.name);
         g.items.forEach(function (it) { list.push(it.name); (it.adjustments || []).forEach(function (a) { list.push(a.label); }); });
@@ -324,7 +326,7 @@
     var out = [];
     if (isFinal(c)) out.push(chip('Final', 'good'));
     if (r.estimate) out.push(chip('Estimate', 'warn'));
-    if (c.mode === 'weighted' && c.weightsUnconfirmed) out.push(chip('Weights unconfirmed', 'warn'));
+    if (G.hasAltGrading(c)) out.push(chip('Grading unconfirmed', 'warn'));
     if (thr(c) === 6) out.push(chip('.6 rule', 'line'));
     if (c.rounding.unconfirmed) out.push(chip('Rule unconfirmed', 'warn'));
     if (!c.counts) out.push(chip('Not counted'));
@@ -340,7 +342,7 @@
     if (sub) subParts.push('<span>' + esc(sub) + '</span>');
     var chips = courseChips(c, r);
     return '<button class="row" data-act="open-course" data-id="' + c.id + '" data-morph-id="c:' + c.id + '">' +
-      '<span class="row-main"><span class="row-title">' + esc(c.name) + '</span>' +
+      '<span class="row-main"><span class="row-title">' + esc(c.name) + (c.note ? icon('note', 'row-note') : '') + '</span>' +
       ((subParts.length || chips) ? '<span class="row-sub">' + subParts.join('') + chips + '</span>' : '') + '</span>' +
       '<span class="row-end">' + right + icon('chev', 'row-chev') + '</span></button>';
   }
@@ -1543,8 +1545,9 @@
     h += '<div class="big-grade"><div class="big-label">' + label + '</div>' +
       (isNum(r.raw) ? pairHTML(r.raw, t, 'pair-lg' + (r.estimate ? ' is-est' : '') + (isFinal(c) ? ' is-final' : ''), 'raw') : '<div class="hero-empty" style="color:var(--ink-soft)">No grades yet</div>') + '</div>';
     h += '<div class="chips">' + chip(ruleText(t) + (c.rounding.unconfirmed ? ' · unconfirmed' : ''), c.rounding.unconfirmed ? 'warn' : 'line') +
-      (c.mode === 'weighted' && c.weightsUnconfirmed ? chip('Weights unconfirmed', 'warn') : '') +
+      (G.hasAltGrading(c) ? chip('Grading unconfirmed', 'warn') : '') +
       (r.estimate ? chip('Estimate', 'warn') : '') + (isFinal(c) ? chip('Final', 'good') : '') + (!c.counts ? chip('Not counted in average') : '') + '</div>';
+    h += noteHTML(c);
 
     if (G.atRisk(c, r, passing)) {
       h += '<div class="alert alert-risk">' + icon('alert') + '<div><b>At risk.</b> ' + (isNum(r.expectedFinal) && r.expectedFinal < passing ? 'The expected final is below' : 'Your grade so far is below') + ' the passing grade of ' + G.fmtNum(passing) + '.</div></div>';
@@ -1573,6 +1576,9 @@
       '<div class="toggle-row"><span class="row-main">Finished</span>' + switchHTML('course-done', c.done) + '</div>' +
       '<button class="settings-row" data-act="edit-posted"><span class="row-main"><b>Official final grade</b><small>' + (isNum(c.posted) ? 'Posted: ' + G.fmtNum(c.posted, 4) + ' (overrides the calculation)' : 'Optional. Enter it once the school posts it.') + '</small></span>' + icon('chev', 'row-chev') + '</button>' +
       (c.adjustments.length ? '' : '<button class="settings-row" data-act="edit-adjustments"><span class="row-main"><b>Add a course adjustment</b><small>Points added to or taken off the whole course</small></span>' + icon('chev', 'row-chev') + '</button>') +
+      (c.mode === 'weighted' ? '<button class="settings-row" data-act="edit-alt"><span class="row-main"><b>Another possible grading</b><small>' +
+        (G.hasAltGrading(c) ? '<span translate="no">' + esc(c.altGrading.categories.map(function (g) { return g.name + ' ' + fmtW(g.weight); }).join(' · ')) + '</span>' : 'If you’re not sure how it’s graded') +
+        '</small></span>' + icon('chev', 'row-chev') + '</button>' : '') +
       '</section>';
     h += '<div class="danger-zone"><button class="text-btn text-btn-danger" data-act="delete-course">Delete course</button></div>';
     el.innerHTML = h;
@@ -1838,30 +1844,26 @@
     if (isNum(r.withOwed)) h += projBox('If owed points come through', r.withOwed, t, 'Expected case with every pending bonus applied', '', 'proj-wide');
     h += '</div></section>';
 
-    // Unconfirmed weights: best guess vs. alternative
-    if (c.weightsUnconfirmed) {
-      if (G.hasAltWeights(c)) {
-        var alt = result(c, c.altWeights);
-        var split = function (useAlt) {
-          return c.categories.map(function (g) { return esc(g.name) + ' ' + G.fmtNum(useAlt && isNum(c.altWeights[g.id]) ? c.altWeights[g.id] : g.weight); }).join(' · ');
-        };
-        h += '<section class="card"><div class="card-head"><h3>Weights unconfirmed</h3><button class="text-btn text-btn-sm" data-act="edit-categories">Edit</button></div>' +
-          '<div class="compare"><span></span><span class="h">Best guess</span><span class="h">Alternative</span>' +
-          '<span class="l">Split</span><span class="l">' + split(false) + '</span><span class="l">' + split(true) + '</span>';
-        var rows = isFinal(c) ? [['Final', 'raw']] : [['Expected', 'expected'], ['Best', 'best'], ['Worst', 'worst']];
-        rows.forEach(function (row) {
-          h += '<span class="l">' + row[0] + '</span><span>' + pairHTML(r[row[1]], t) + '</span><span>' + pairHTML(alt[row[1]], t) + '</span>';
-        });
-        h += '</div>';
-        var a = isFinal(c) ? r.final : r.expectedFinal, b = isFinal(c) ? alt.final : alt.expectedFinal;
-        if (isNum(a) && isNum(b)) {
-          h += a === b ? '<p class="verdict is-same">The rounded final is ' + a + ' either way.</p>'
-            : '<p class="verdict is-change">The rounded final changes: ' + a + ' with the best guess, ' + b + ' with the alternative.</p>';
-        }
-        h += '</section>';
-      } else {
-        h += '<div class="alert">' + icon('alert') + '<div>Weights are marked unconfirmed. <button class="text-btn text-btn-sm" data-act="edit-categories" style="padding:0;color:inherit;text-decoration:underline">Add an alternative split</button> to compare.</div></div>';
+    // Another possible grading: compared side by side, never used for your average
+    if (G.hasAltGrading(c)) {
+      var ac = G.altCourse(c), alt = result(ac);
+      var split = function (cats) {
+        return '<span class="split" translate="no">' + cats.map(function (g) { return '<span>' + esc(g.name) + ' ' + fmtW(g.weight) + '</span>'; }).join('') + '</span>';
+      };
+      h += '<section class="card"><div class="card-head"><h3>Two possible gradings</h3><button class="text-btn text-btn-sm" data-act="edit-alt">Edit</button></div>' +
+        '<div class="compare"><span></span><span class="h">Now</span><span class="h">Option B</span>' +
+        '<span class="l">Split</span><span class="l">' + split(c.categories) + '</span><span class="l">' + split(ac.categories) + '</span>';
+      var rows = isFinal(c) ? [['Final', 'raw']] : [['Expected', 'expected'], ['Best', 'best'], ['Worst', 'worst']];
+      rows.forEach(function (row) {
+        h += '<span class="l">' + row[0] + '</span><span>' + pairHTML(r[row[1]], t) + '</span><span>' + pairHTML(alt[row[1]], t) + '</span>';
+      });
+      h += '</div>';
+      var fa = isFinal(c) ? r.final : r.expectedFinal, fb = isFinal(c) ? alt.final : alt.expectedFinal;
+      if (isNum(fa) && isNum(fb)) {
+        h += fa === fb ? '<p class="verdict is-same">The rounded final is ' + fa + ' either way.</p>'
+          : '<p class="verdict is-change">The rounded final is ' + fa + ' now, ' + fb + ' with option B.</p>';
       }
+      h += '</section>';
     }
 
     // Needed grades
@@ -1889,8 +1891,7 @@
     // Categories and items
     r.categoryStats.forEach(function (cs) {
       var g = cs.category;
-      var altW = c.weightsUnconfirmed && c.altWeights && isNum(c.altWeights[g.id]) ? ' · alt ' + G.fmtNum(c.altWeights[g.id]) + '%' : '';
-      h += '<section class="card card-flush"><button class="cat-head" data-act="edit-categories"><span><h3 style="display:inline">' + esc(g.name) + '</h3><span class="cat-weight">' + G.fmtNum(g.weight) + '%' + altW + '</span></span>' +
+      h += '<section class="card card-flush"><button class="cat-head" data-act="edit-categories"><span><h3 style="display:inline">' + esc(g.name) + '</h3><span class="cat-weight">' + G.fmtNum(g.weight) + '%</span></span>' +
         '<span class="cat-avg">' + (cs.average != null ? 'Avg ' + G.fmtRaw(cs.average, 5) : (g.items.length ? 'Nothing graded' : '')) + '</span></button>';
       if (!g.items.length) {
         h += '<div class="row is-pending"><span class="row-main"><span class="row-sub">No items yet. The whole ' + G.fmtNum(g.weight) + '% counts as pending.</span></span></div>';
@@ -2224,7 +2225,7 @@
     var isNew = !course;
     var terms = sortedTerms();
     var c = course || { name: '', professor: '', termId: termId || (terms.length ? terms[terms.length - 1].id : null), mode: 'weighted', counts: true, done: false, posted: null,
-      rounding: { threshold: data.settings.defaultThreshold, unconfirmed: false }, single: { expected: null, low: null, high: null }, weightsUnconfirmed: false };
+      rounding: { threshold: data.settings.defaultThreshold, unconfirmed: false }, single: { expected: null, low: null, high: null } };
     var mode = c.mode, threshold = c.rounding.threshold;
     var s = c.single || {};
     // Logging a past term: if every course already in it is finished, assume this one is too.
@@ -2244,8 +2245,7 @@
         '<div id="newCatRows" class="edit-rows"></div>' +
         '<button type="button" class="add-row" data-act="add-cat-row" style="border-top:none;padding-left:0"><svg><use href="#sym-plus"/></svg>Add category</button>' +
         '<div class="sum-line" id="newCatSum"></div>' +
-        '<p class="field-hint">You can add items to each category now or later.</p></div>' +
-        '<div class="field-inline"><span>Weights unconfirmed</span>' + switchHTML('c-w-unc', false) + '</div>'
+ '<p class="field-hint">You can add items to each category now or later.</p></div>'
         : '<p class="field-hint" style="margin:-0.4rem 0 1rem">Edit categories from the course screen.</p>') + '</div>' +
       '<div id="singleFields"><p class="field-hint" style="margin:-0.4rem 0 0.8rem">No grades until the end. Enter what you expect; it counts as an estimate.</p>' +
       '<div class="field-trio"><div class="field"><label for="sExp">Expected</label><input type="text" inputmode="decimal" id="sExp" value="' + (isNum(s.expected) ? s.expected : '') + '" placeholder="9"></div>' +
@@ -2362,7 +2362,7 @@
             id: S.uid('c'), termId: termPick, name: name, professor: val(bd, '#cProf').trim(),
             rounding: { threshold: threshold, unconfirmed: q(bd, '[data-sw="c-rule-unc"]').checked },
             mode: 'single', counts: q(bd, '[data-sw="c-counts"]').checked, done: true, posted: fin,
-            categories: [], weightsUnconfirmed: false, altWeights: null, expectedPending: null,
+            categories: [], altGrading: null, note: null, expectedPending: null,
             single: { expected: null, low: null, high: null }, adjustments: [], createdAt: Date.now()
           };
           data.courses.push(done);
@@ -2382,7 +2382,7 @@
           cats = parsed.cats;
         }
         var target = course || {
-          id: S.uid('c'), categories: [], adjustments: [], altWeights: null, expectedPending: null, done: false, posted: null, createdAt: Date.now(),
+          id: S.uid('c'), categories: [], adjustments: [], altGrading: null, note: null, expectedPending: null, done: false, posted: null, createdAt: Date.now(),
           rounding: {}, single: {}
         };
         target.name = name;
@@ -2394,7 +2394,6 @@
         target.single = { expected: mode === 'single' ? exp : (target.single && target.single.expected), low: mode === 'single' ? low : (target.single && target.single.low), high: mode === 'single' ? high : (target.single && target.single.high) };
         if (isNew) {
           target.categories = cats.map(function (g) { return { id: S.uid('g'), name: g.name, weight: g.weight, items: [] }; });
-          target.weightsUnconfirmed = mode === 'weighted' && q(bd, '[data-sw="c-w-unc"]').checked;
           data.courses.push(target);
         }
         if (!target.termId) { setErr(bd, 'Add a term first.'); return; }
@@ -2411,11 +2410,9 @@
   // ---------- categories and weights ----------
 
   function categoriesSheet(c) {
-    var rows = c.categories.map(function (g) { return { id: g.id, name: g.name, weight: g.weight, alt: c.altWeights && isNum(c.altWeights[g.id]) ? c.altWeights[g.id] : null, items: g.items.length }; });
-    var unconfirmed = c.weightsUnconfirmed;
+    var rows = c.categories.map(function (g) { return { id: g.id, name: g.name, weight: g.weight, items: g.items.length }; });
     var html = '<h2>Categories and weights</h2>' +
       '<div class="field"><label for="quickCats">Quick entry</label><div style="display:flex;gap:.5rem"><input type="text" class="input" id="quickCats" autocomplete="off" placeholder="Exams 60 / Homework 40"><button class="btn btn-sm" data-act="fill" style="min-height:46px">Fill</button></div></div>' +
-      '<div class="field-inline"><span>Weights unconfirmed<small style="display:block;color:var(--ink-soft);font-size:.8rem">Compare a best guess with an alternative</small></span>' + switchHTML('w-unc', unconfirmed) + '</div>' +
       '<div id="catRows" class="edit-rows"></div>' +
       '<button class="add-row" data-act="add-row" style="border-top:none;padding-left:0"><svg><use href="#sym-plus"/></svg>Add a category</button>' +
       '<div class="sum-line" id="sumLine"></div>' +
@@ -2423,11 +2420,10 @@
       '<div class="sheet-actions"><button class="btn" data-act="cancel">Cancel</button><button class="btn btn-primary" data-act="save">Save</button></div>';
     openSheet(html, function (bd) {
       function draw() {
-        var head = '<div class="edit-row' + (unconfirmed ? ' has-alt' : '') + '"><span class="edit-row-head">Name</span><span class="edit-row-head">' + (unconfirmed ? 'Guess %' : 'Weight %') + '</span>' + (unconfirmed ? '<span class="edit-row-head">Alt %</span>' : '') + '<span></span></div>';
+        var head = '<div class="edit-row"><span class="edit-row-head">Name</span><span class="edit-row-head">Weight %</span><span></span></div>';
         q(bd, '#catRows').innerHTML = (rows.length ? head : '<p class="field-hint">No categories yet. Use quick entry or add one.</p>') + rows.map(function (r, i) {
-          return '<div class="edit-row' + (unconfirmed ? ' has-alt' : '') + '" data-i="' + i + '"><input class="input" data-f="name" value="' + esc(r.name) + '" placeholder="Category" maxlength="40">' +
+          return '<div class="edit-row" data-i="' + i + '"><input class="input" data-f="name" value="' + esc(r.name) + '" placeholder="Category" maxlength="40">' +
             '<input class="input" data-f="weight" inputmode="decimal" value="' + (isNum(r.weight) ? r.weight : '') + '" placeholder="%">' +
-            (unconfirmed ? '<input class="input" data-f="alt" inputmode="decimal" value="' + (isNum(r.alt) ? r.alt : '') + '" placeholder="%">' : '') +
             '<button class="mini-btn" data-act="remove-row" data-i="' + i + '" aria-label="Remove ' + esc(r.name || 'category') + '"><svg><use href="#sym-close"/></svg></button></div>';
         }).join('');
         sumLine();
@@ -2435,11 +2431,6 @@
       function sumLine() {
         var tot = rows.reduce(function (s, r) { return s + (isNum(r.weight) ? r.weight : 0); }, 0);
         var line = 'Total ' + G.fmtNum(tot) + '%';
-        if (unconfirmed && rows.some(function (r) { return isNum(r.alt); })) {
-          var alt = rows.reduce(function (s, r) { return s + (isNum(r.alt) ? r.alt : (isNum(r.weight) ? r.weight : 0)); }, 0);
-          line += ' · alternative ' + G.fmtNum(alt) + '%';
-          tot = Math.abs(tot - 100) > 0.01 ? tot : alt;
-        }
         var off = rows.length && Math.abs(tot - 100) > 0.01;
         q(bd, '#sumLine').textContent = rows.length ? line + (off ? ' (should be 100%)' : '') : '';
         q(bd, '#sumLine').classList.toggle('is-off', !!off);
@@ -2451,19 +2442,18 @@
         else { var v = num(e.target.value); r[f] = v === null || isNaN(v) ? null : v; }
         sumLine();
       });
-      bd._sws['w-unc'] = function (on) { unconfirmed = on; draw(); };
       bd._acts.fill = function () {
         var parsed = G.parseCategories(val(bd, '#quickCats'));
         if (!parsed.length) { setErr(bd, 'Type categories like “Exams 60 / Homework 40”.'); return; }
         setErr(bd, '');
         rows = parsed.map(function (p) {
           var match = rows.filter(function (r) { return r.name.trim().toLowerCase() === p.name.toLowerCase(); })[0];
-          return { id: match ? match.id : null, name: p.name, weight: p.weight, alt: match ? match.alt : null, items: match ? match.items : 0 };
+          return { id: match ? match.id : null, name: p.name, weight: p.weight, items: match ? match.items : 0 };
         });
         q(bd, '#quickCats').value = '';
         draw();
       };
-      bd._acts['add-row'] = function () { rows.push({ id: null, name: '', weight: null, alt: null, items: 0 }); draw(); var ins = bd.querySelectorAll('[data-f="name"]'); if (ins.length) ins[ins.length - 1].focus(); };
+      bd._acts['add-row'] = function () { rows.push({ id: null, name: '', weight: null, items: 0 }); draw(); var ins = bd.querySelectorAll('[data-f="name"]'); if (ins.length) ins[ins.length - 1].focus(); };
       bd._acts['remove-row'] = function (el) {
         var i = +el.dataset.i;
         var r = rows[i];
@@ -2476,23 +2466,156 @@
         for (var i = 0; i < rows.length; i++) {
           if (!rows[i].name.trim()) { setErr(bd, 'Every category needs a name.'); return; }
           if (!isNum(rows[i].weight) || rows[i].weight < 0 || rows[i].weight > 100) { setErr(bd, 'Give ' + rows[i].name + ' a weight from 0 to 100.'); return; }
-          if (rows[i].alt !== null && (rows[i].alt < 0 || rows[i].alt > 100)) { setErr(bd, 'Alternative weights go from 0 to 100.'); return; }
         }
-        var alt = {};
         c.categories = rows.map(function (r) {
           var existing = r.id ? findCategory(c, r.id) : null;
           var g = existing || { id: S.uid('g'), items: [] };
           g.name = r.name.trim();
           g.weight = r.weight;
-          if (isNum(r.alt)) alt[g.id] = r.alt;
           return g;
         });
-        c.weightsUnconfirmed = unconfirmed;
-        c.altWeights = Object.keys(alt).length ? alt : null;
         closeSheet(bd);
         commit('Weights');
       };
       draw();
+    });
+  }
+
+  // ---------- note ----------
+
+  function noteHTML(c) {
+    if (!c.note) return '<button class="note-add" data-act="edit-note">' + icon('note') + 'Add note</button>';
+    var when = new Date(c.note.at).toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' });
+    return '<button class="note-card" data-act="edit-note">' + icon('note', 'note-icon') +
+      '<span class="note-body"><span class="note-text" translate="no">' + esc(c.note.text) + '</span><small>Edited ' + esc(when) + '</small></span></button>';
+  }
+
+  function noteSheet(c) {
+    var html = '<h2>Note</h2>' +
+      '<textarea id="noteText" class="input note-input" rows="6" maxlength="4000" placeholder="Anything to remember about this class"></textarea>' +
+      '<div class="sheet-actions">' + (c.note ? '<button class="btn btn-danger" data-act="delete">Delete</button>' : '<button class="btn" data-act="cancel">Cancel</button>') +
+      '<button class="btn btn-primary" data-act="save">Save</button></div>';
+    openSheet(html, function (bd) {
+      var box = q(bd, '#noteText');
+      box.value = c.note ? c.note.text : '';
+      setTimeout(function () { box.focus(); if (c.note) box.setSelectionRange(box.value.length, box.value.length); }, 60);
+      bd._acts.cancel = function () { closeSheet(bd); };
+      bd._acts.save = function () {
+        var text = box.value.replace(/\s+$/, '');
+        var was = c.note;
+        c.note = text.trim() ? { text: text, at: was && was.text === text ? was.at : Date.now() } : null;
+        closeSheet(bd);
+        commit();
+      };
+      bd._acts.delete = function () {
+        var was = c.note;
+        c.note = null;
+        closeSheet(bd);
+        commit();
+        showToast('Note deleted', { action: 'Undo', onAction: function () { c.note = was; commit(); } });
+      };
+    });
+  }
+
+  // ---------- another possible grading ----------
+  // A second full setup for a course whose grading isn't confirmed: its own categories and
+  // which one each item goes in. Shown next to the real one on the Forecast tab; your
+  // averages always use the real one.
+
+  function altSheet(c) {
+    var had = G.hasAltGrading(c);
+    var cats = (had ? c.altGrading.categories : c.categories).map(function (g) { return { id: g.id, name: g.name, weight: g.weight }; });
+    var place = had ? JSON.parse(JSON.stringify(c.altGrading.place || {})) : {};
+    var items = [];
+    c.categories.forEach(function (g) { g.items.forEach(function (it) { items.push({ item: it, own: g }); }); });
+    var html = '<h2>Another possible grading</h2>' +
+      '<p class="sheet-text">For when you’re not sure how the teacher grades it. It’s only compared on the Forecast tab; your averages keep using the current grading.</p>' +
+      '<div class="sheet-section">Categories</div>' +
+      '<div id="altRows" class="edit-rows"></div>' +
+      '<button class="add-row" data-act="alt-add" style="border-top:none;padding-left:0"><svg><use href="#sym-plus"/></svg>Add a category</button>' +
+      '<div class="sum-line" id="altSum"></div>' +
+      '<div class="sheet-section">Where each item goes</div>' +
+      '<div id="altItems"></div>' +
+      '<div class="field-error" data-main></div>' +
+      '<div class="sheet-actions">' + (had ? '<button class="btn btn-danger" data-act="remove">Remove</button>' : '<button class="btn" data-act="cancel">Cancel</button>') +
+      '<button class="btn btn-primary" data-act="save">Save</button></div>';
+    openSheet(html, function (bd) {
+      function pickOf(it) {
+        return G.altPlace({ altGrading: { categories: cats, place: place } }, it.item, it.own);
+      }
+      function optionsHTML(sel) {
+        return cats.map(function (g) { return '<option value="' + esc(g.id) + '"' + (g.id === sel ? ' selected' : '') + '>' + esc(g.name.trim() || 'New category') + '</option>'; }).join('');
+      }
+      function drawRows() {
+        q(bd, '#altRows').innerHTML = '<div class="edit-row"><span class="edit-row-head">Name</span><span class="edit-row-head">Weight %</span><span></span></div>' + cats.map(function (g, i) {
+          return '<div class="edit-row" data-i="' + i + '"><input class="input" data-f="name" value="' + esc(g.name) + '" placeholder="Category" maxlength="40">' +
+            '<input class="input" data-f="weight" inputmode="decimal" value="' + (isNum(g.weight) ? g.weight : '') + '" placeholder="%">' +
+            '<button class="mini-btn" data-act="alt-remove" data-i="' + i + '" aria-label="Remove ' + esc(g.name || 'category') + '"' + (cats.length < 2 ? ' disabled' : '') + '><svg><use href="#sym-close"/></svg></button></div>';
+        }).join('');
+        sumLine();
+      }
+      function drawItems() {
+        q(bd, '#altItems').innerHTML = items.length ? items.map(function (it, i) {
+          return '<div class="alt-item"><span class="alt-item-name"><span class="row-title">' + esc(it.item.name) + '</span><small>Now in ' + esc(it.own.name) + '</small></span>' +
+            '<select class="input alt-pick" data-n="' + i + '" translate="no" aria-label="Category for ' + esc(it.item.name) + '">' + optionsHTML(pickOf(it)) + '</select></div>';
+        }).join('') : '<p class="field-hint">No items yet. Items you add later go in the category with the same name.</p>';
+      }
+      function sumLine() {
+        var tot = cats.reduce(function (s, g) { return s + (isNum(g.weight) ? g.weight : 0); }, 0);
+        var off = Math.abs(tot - 100) > 0.01;
+        q(bd, '#altSum').textContent = 'Total ' + G.fmtNum(tot) + '%' + (off ? ' (should be 100%)' : '');
+        q(bd, '#altSum').classList.toggle('is-off', off);
+      }
+      q(bd, '#altRows').addEventListener('input', function (e) {
+        var row = e.target.closest('.edit-row'); if (!row || !e.target.dataset.f) return;
+        var g = cats[+row.dataset.i];
+        if (e.target.dataset.f === 'name') {
+          g.name = e.target.value;
+          bd.querySelectorAll('.alt-pick option[value="' + cssEsc(g.id) + '"]').forEach(function (o) { o.textContent = g.name.trim() || 'New category'; });
+        } else { var v = num(e.target.value); g.weight = v === null || isNaN(v) ? null : v; sumLine(); }
+      });
+      q(bd, '#altItems').addEventListener('change', function (e) {
+        var sel = e.target.closest('.alt-pick'); if (!sel) return;
+        place[items[+sel.dataset.n].item.id] = sel.value;
+      });
+      bd._acts['alt-add'] = function () {
+        cats.push({ id: S.uid('g'), name: '', weight: null });
+        drawRows(); drawItems();
+        var ins = bd.querySelectorAll('#altRows [data-f="name"]'); if (ins.length) ins[ins.length - 1].focus();
+      };
+      bd._acts['alt-remove'] = function (el) {
+        if (cats.length < 2) return;
+        var gone = cats.splice(+el.dataset.i, 1)[0];
+        Object.keys(place).forEach(function (k) { if (place[k] === gone.id) delete place[k]; });
+        drawRows(); drawItems();
+      };
+      bd._acts.cancel = function () { closeSheet(bd); };
+      bd._acts.remove = function () {
+        var was = c.altGrading;
+        c.altGrading = null;
+        closeSheet(bd);
+        commit();
+        showToast('Other grading removed', { action: 'Undo', onAction: function () { c.altGrading = was; commit(); } });
+      };
+      bd._acts.save = function () {
+        for (var i = 0; i < cats.length; i++) {
+          if (!cats[i].name.trim()) { setErr(bd, 'Every category needs a name.'); return; }
+          if (!isNum(cats[i].weight) || cats[i].weight < 0 || cats[i].weight > 100) { setErr(bd, 'Give ' + cats[i].name.trim() + ' a weight from 0 to 100.'); return; }
+        }
+        var ids = cats.map(function (g) { return g.id; });
+        var keep = {};
+        // Only real choices are kept: an item left where it would go anyway follows its category.
+        items.forEach(function (it) {
+          var p = place[it.item.id];
+          if (ids.indexOf(p) < 0) return;
+          var dflt = G.altPlace({ altGrading: { categories: cats, place: {} } }, it.item, it.own);
+          if (p !== dflt) keep[it.item.id] = p;
+        });
+        c.altGrading = { categories: cats.map(function (g) { return { id: g.id, name: g.name.trim(), weight: g.weight }; }), place: keep };
+        closeSheet(bd);
+        commit();
+      };
+      drawRows(); drawItems();
     });
   }
 
@@ -3085,6 +3208,8 @@
     },
     'edit-course': function () { var c = currentCourse(); if (c) courseSheet(c); },
     'edit-categories': function () { var c = currentCourse(); if (c) categoriesSheet(c); },
+    'edit-note': function () { var c = currentCourse(); if (c) noteSheet(c); },
+    'edit-alt': function () { var c = currentCourse(); if (c) altSheet(c); },
     'add-item': function (el) { var c = currentCourse(); if (c) itemSheet(c, null, el.dataset.cat); },
     'edit-item': function (el) { var c = currentCourse(); if (c) itemSheet(c, el.dataset.id); },
     'edit-expected': function () { var c = currentCourse(); if (c) expectedSheet(c); },

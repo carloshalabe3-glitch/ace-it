@@ -180,11 +180,41 @@ test('expected case uses the course average or a number you set', function () {
   c.expectedPending = 10;
   near(G.computeCourse(c).expected, 9);
 });
-test('alternative weight split and whether the rounded final changes', function () {
-  var c = course([cat('ex', 80, [item('e', 10)]), cat('hw', 20, [item('h', 6)])], { altWeights: { ex: 90, hw: 10 } });
-  var a = G.computeCourse(c), b = G.computeCourse(c, { weights: c.altWeights });
+test('alternative grading: same categories with other weights (the old split)', function () {
+  var c = course([cat('ex', 80, [item('e', 10)]), cat('hw', 20, [item('h', 6)])]);
+  c.altGrading = { categories: [{ id: 'ex', name: 'ex', weight: 90 }, { id: 'hw', name: 'hw', weight: 10 }], place: {} };
+  var a = G.computeCourse(c), b = G.computeCourse(G.altCourse(c));
   near(a.expected, 9.2); near(b.expected, 9.6);
   eq(a.expectedFinal, 9); eq(b.expectedFinal, 10);
+  eq(G.altCourse(course([cat('x', 100, [])])), null);
+});
+test('alternative grading: pull the project out of a one-category course', function () {
+  // Now: Tasks 100% holds 3 tasks and the project. Option B: Tasks 60, Project 40.
+  var c = course([cat('t', 100, [item('t1', 10), item('t2', 9), item('t3', 8), item('pr', 6)])]);
+  c.altGrading = { categories: [{ id: 't', name: 'Tasks', weight: 60 }, { id: 'p', name: 'Project', weight: 40 }], place: {} };
+  c.altGrading.place[c.categories[0].items[3].id] = 'p';
+  near(G.computeCourse(c).expected, 8.25);                 // (10 + 9 + 8 + 6) / 4
+  var b = G.computeCourse(G.altCourse(c));
+  near(b.expected, 0.6 * 9 + 0.4 * 6);                     // 7.8
+  eq(b.expectedFinal, 8);
+  // items with no choice follow the copy of their own category; a new item lands there too
+  c.categories[0].items.push(item('t4', 10));
+  near(G.computeCourse(G.altCourse(c)).expected, 0.6 * 9.25 + 0.4 * 6);
+  // an empty alternative category is one pending slot
+  delete c.altGrading.place[c.categories[0].items[3].id];
+  c.altGrading.categories.push({ id: 'q', name: 'Quiz', weight: 0 });
+  c.altGrading.categories[1].weight = 40;
+  var r = G.computeCourse(G.altCourse(c));
+  eq(r.pendingSlots.length, 1); eq(r.pendingSlots[0].cat.name, 'Project');
+});
+test('alternative grading: custom item weights scale, or split equally once moved', function () {
+  var c = course([cat('ex', 60, [Object.assign(item('e1', 9), { weight: 30 }), Object.assign(item('e2', 7), { weight: 30 })]), cat('pr', 40, [item('p', 10)])]);
+  c.altGrading = { categories: [{ id: 'ex', name: 'Exams', weight: 50 }, { id: 'pr', name: 'Project', weight: 50 }], place: {} };
+  var r = G.computeCourse(G.altCourse(c));
+  eq(r.warnings.length, 0);
+  near(r.expected, (25 * 9 + 25 * 7 + 50 * 10) / 100);
+  c.altGrading.place[c.categories[0].items[1].id] = 'pr';   // e2 now shares Project with p
+  near(G.computeCourse(G.altCourse(c)).expected, (50 * 9 + 25 * 7 + 25 * 10) / 100);
 });
 test('quick category entry', function () {
   var cats = G.parseCategories('Exams 60% / Homework 40');
@@ -274,6 +304,25 @@ test('done-but-ungraded mark survives saving, and clears once graded', function 
 test('fresh data has the current schema and default tiers', function () {
   var d = Store.freshData();
   eq(d.schemaVersion, Store.SCHEMA_VERSION); eq(d.settings.tiers.length, 4); eq(d.settings.totalCourses, null);
+});
+test('v1 alternative split becomes an alternative grading; notes are kept', function () {
+  var d = Store.migrate({ schemaVersion: 1, terms: [{ id: 't1' }], courses: [
+    { id: 'c1', termId: 't1', name: 'X', mode: 'weighted', weightsUnconfirmed: true, altWeights: { a: 50, b: 'x' },
+      categories: [{ id: 'a', name: 'Exams', weight: 60, items: [] }, { id: 'b', name: 'Project', weight: 40, items: [] }] },
+    { id: 'c2', termId: 't1', name: 'Y', mode: 'weighted', weightsUnconfirmed: false, altWeights: { a: 50 }, categories: [{ id: 'a', name: 'A', weight: 100, items: [] }],
+      note: { text: '  Prof may add +1  ', at: 5 } },
+    { id: 'c3', termId: 't1', name: 'Z', mode: 'weighted', categories: [], note: { text: '   ' } }] });
+  eq(d.schemaVersion, 2);
+  var ag = d.courses[0].altGrading;
+  eq(ag.categories.length, 2); eq(ag.categories[0].weight, 50); eq(ag.categories[1].weight, 40); eq(ag.categories[1].name, 'Project');
+  eq(d.courses[0].altWeights, undefined); eq(d.courses[0].weightsUnconfirmed, undefined);
+  eq(d.courses[1].altGrading, null);                        // the split was switched off
+  eq(d.courses[1].note.text, '  Prof may add +1  '); eq(d.courses[1].note.at, 5);
+  eq(d.courses[2].note, null);
+  // a choice that points at a category that's gone is dropped
+  var e = Store.migrate({ schemaVersion: 2, terms: [{ id: 't1' }], courses: [{ id: 'c', termId: 't1', name: 'C', mode: 'weighted', categories: [],
+    altGrading: { categories: [{ id: 'p', name: 'P', weight: 40 }], place: { i1: 'p', i2: 'gone' } } }] });
+  eq(e.courses[0].altGrading.place.i1, 'p'); eq(e.courses[0].altGrading.place.i2, undefined);
 });
 test('unversioned data migrates to the current schema', function () {
   var d = Store.migrate({ terms: [{ id: 't1', label: 'S1' }], courses: [{ id: 'c1', termId: 't1', name: 'X', mode: 'single', posted: 9 }] });
