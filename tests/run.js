@@ -312,7 +312,7 @@ test('v1 alternative split becomes an alternative grading; notes are kept', func
     { id: 'c2', termId: 't1', name: 'Y', mode: 'weighted', weightsUnconfirmed: false, altWeights: { a: 50 }, categories: [{ id: 'a', name: 'A', weight: 100, items: [] }],
       note: { text: '  Prof may add +1  ', at: 5 } },
     { id: 'c3', termId: 't1', name: 'Z', mode: 'weighted', categories: [], note: { text: '   ' } }] });
-  eq(d.schemaVersion, 2);
+  eq(d.schemaVersion, Store.SCHEMA_VERSION);
   var ag = d.courses[0].altGrading;
   eq(ag.categories.length, 2); eq(ag.categories[0].weight, 50); eq(ag.categories[1].weight, 40); eq(ag.categories[1].name, 'Project');
   eq(d.courses[0].altWeights, undefined); eq(d.courses[0].weightsUnconfirmed, undefined);
@@ -323,6 +323,16 @@ test('v1 alternative split becomes an alternative grading; notes are kept', func
   var e = Store.migrate({ schemaVersion: 2, terms: [{ id: 't1' }], courses: [{ id: 'c', termId: 't1', name: 'C', mode: 'weighted', categories: [],
     altGrading: { categories: [{ id: 'p', name: 'P', weight: 40 }], place: { i1: 'p', i2: 'gone' } } }] });
   eq(e.courses[0].altGrading.place.i1, 'p'); eq(e.courses[0].altGrading.place.i2, undefined);
+});
+test('quick reminders: v2 data gets an empty list; bad ones are dropped, gone courses unlinked', function () {
+  var d = Store.migrate({ schemaVersion: 2, terms: [{ id: 't1' }], courses: [{ id: 'c1', termId: 't1', name: 'X', mode: 'weighted', categories: [] }] });
+  eq(d.schemaVersion, 3); eq(d.reminders.length, 0);
+  var e = Store.migrate({ schemaVersion: 3, terms: [{ id: 't1' }], courses: [{ id: 'c1', termId: 't1', name: 'X', mode: 'weighted', categories: [] }],
+    reminders: [{ id: 'r1', text: '  Buy lab coat ', date: '2026-12-05', courseId: 'c1' }, { id: 'r2', text: 'Essay', date: 'soon', courseId: 'gone' }, { id: 'r3', text: '   ' }, null] });
+  eq(e.reminders.length, 2);
+  eq(e.reminders[0].text, 'Buy lab coat'); eq(e.reminders[0].date, '2026-12-05'); eq(e.reminders[0].courseId, 'c1');
+  eq(e.reminders[1].date, null); eq(e.reminders[1].courseId, null);
+  eq(Store.freshData().reminders.length, 0);
 });
 test('unversioned data migrates to the current schema', function () {
   var d = Store.migrate({ terms: [{ id: 't1', label: 'S1' }], courses: [{ id: 'c1', termId: 't1', name: 'X', mode: 'single', posted: 9 }] });

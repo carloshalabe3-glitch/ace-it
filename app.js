@@ -28,6 +28,7 @@
         g.items.forEach(function (it) { list.push(it.name); (it.adjustments || []).forEach(function (a) { list.push(a.label); }); });
       });
     });
+    (data.reminders || []).forEach(function (r) { list.push(r.text); });
     I.setUserText(list);
   }
   refreshUserText();
@@ -240,6 +241,7 @@
   function thr(c) { return G.courseThreshold(c); }
   function cssEsc(v) { return window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, '\\$&'); }
   function isFinal(c) { return c.done || isNum(c.posted); }
+  function reminders() { return data.reminders || (data.reminders = []); }
   function findCategory(c, catId) { return (c.categories || []).filter(function (g) { return g.id === catId; })[0] || null; }
   function findItem(c, itemId) {
     var hit = null;
@@ -1085,6 +1087,18 @@
       '<span class="row-end">' + end + icon('chev', 'row-chev') + '</span></button></div>';
   }
 
+  // A quick reminder: the circle finishes it (it leaves the list), the rest opens it to edit.
+  function upRemRowHTML(e) {
+    var r = e.r, c = e.c;
+    var when = '';
+    if (r.date) when = e.dd < 0 ? '<span class="due-late">Was due ' + esc(formatDate(r.date)) + '</span>' : '<span' + (e.dd <= 1 ? ' class="due-soon"' : '') + '>' + esc(relDay(r.date)) + '</span>';
+    return '<div class="row up-row up-rem" data-item="' + r.id + '" data-rem="' + r.id + '">' +
+      '<button class="up-check" data-act="rem-done" data-id="' + r.id + '" role="checkbox" aria-checked="false" aria-label="Done: ' + esc(r.text) + '">' + CHECK_SVG + '</button>' +
+      '<button class="up-open" data-act="edit-rem" data-id="' + r.id + '"><span class="row-main"><span class="row-title">' + esc(r.text) + '</span>' +
+      '<span class="row-sub up-sub">' + (c ? '<span>' + esc(c.name) + '</span>' : '<span class="up-rem-tag">' + icon('bell') + 'Reminder</span>') + when + '</span></span>' +
+      '<span class="row-end">' + icon('chev', 'row-chev') + '</span></button></div>';
+  }
+
   // Redraw, then let every Coming up row glide from where it was to where it is now.
   function slideRows(movedId, redraw) {
     var was = {};
@@ -1123,6 +1137,7 @@
       var open = e.target.closest('.up-open');
       if (!open || document.querySelector('.sheet-backdrop, .hold-backdrop')) return;
       var row = open.closest('.up-row');
+      if (row.classList.contains('up-rem')) return;
       cancelHold();
       row.classList.add('is-pressing');
       hold = { row: row, x: e.clientX, y: e.clientY, t: setTimeout(function () {
@@ -1228,24 +1243,27 @@
     // Upcoming, anything that passed in the last two weeks without a grade, and
     // everything checked off that's still waiting for its grade.
     var list = pendingItemsIn(function (it) { return it.done || (it.date && dayDiff(it.date) >= -14); });
-    var undated = pendingItemsIn(function (it) { return !it.date && !it.done; }).length;
-    if (!list.length && !undated) return '';
+    // Quick reminders sit among them by date; ones without a date go after the dated ones.
+    reminders().forEach(function (r) { list.push({ r: r, c: r.courseId ? courseById(r.courseId) : null, dd: r.date ? dayDiff(r.date) : null }); });
     var far = 99999;
+    function nm(e) { return e.r ? e.r.text : e.it.name; }
+    function isDone(e) { return e.it && e.it.done ? 1 : 0; }
     list.sort(function (a, b) {
-      return (a.it.done ? 1 : 0) - (b.it.done ? 1 : 0) || (a.dd == null ? far : a.dd) - (b.dd == null ? far : b.dd) || a.it.name.localeCompare(b.it.name);
+      return isDone(a) - isDone(b) || (a.dd == null ? far : a.dd) - (b.dd == null ? far : b.dd) || nm(a).localeCompare(nm(b));
     });
-    var waiting = list.filter(function (e) { return e.it.done; }).length;
+    var waiting = list.filter(isDone).length;
     var h = '<div class="section-label">Coming up' + (waiting ? '<span class="sl-note">' + waiting + ' waiting for ' + (waiting === 1 ? 'a grade' : 'grades') + '</span>' : '') + '</div>' +
       '<section class="card card-flush" style="margin-top:0">';
     if (!list.length) {
       h += '<p class="hint" style="padding:0.9rem 1rem;margin:0">Give your pending exams and projects a date (open the item, then Date) and the next ones show up here, with the grade each one needs.</p>';
     } else {
       var shown = ui.showAllUpcoming ? list : list.slice(0, 5);
-      shown.forEach(function (e) { h += upRowHTML(e); });
+      shown.forEach(function (e) { h += e.r ? upRemRowHTML(e) : upRowHTML(e); });
       if (list.length > 5) h += '<button class="add-row" data-act="toggle-upcoming">' + (ui.showAllUpcoming ? 'Show fewer' : 'Show all ' + list.length) + '</button>';
     }
+    h += '<button class="add-row up-add" data-act="add-rem"><svg><use href="#sym-plus"/></svg>Add quick reminder</button>';
     h += '</section>';
-    if (list.length) h += tipHTML('upcoming-check', 'Tap the circle once you’ve done something. It stays as Pending grade until you enter the grade.', 'overview') ||
+    if (list.some(function (e) { return e.it; })) h += tipHTML('upcoming-check', 'Tap the circle once you’ve done something. It stays as Pending grade until you enter the grade.', 'overview') ||
       tipHTML('upcoming-hold', 'Hold a task to enter its grade.', 'overview');
     return h;
   }
@@ -2663,6 +2681,87 @@
     });
   }
 
+  // ---------- quick reminder (from Coming up) ----------
+  // A general reminder, one tied to a course, or (course + "It's graded") a pending item
+  // saved straight into that course, the same as adding it inside the course.
+
+  function reminderSheet(remId) {
+    var rem = remId ? reminders().filter(function (r) { return r.id === remId; })[0] : null;
+    if (remId && !rem) return;
+    var isNew = !rem;
+    var terms = sortedTerms();
+    var order = {}; terms.forEach(function (t, i) { order[t.id] = i; });
+    var courses = data.courses.filter(function (c) { return !isFinal(c); }).sort(function (a, b) {
+      return (order[b.termId] || 0) - (order[a.termId] || 0) || a.name.localeCompare(b.name);
+    });
+    var curId = rem && rem.courseId && courseById(rem.courseId) ? rem.courseId : '';
+    if (curId && courses.indexOf(courseById(curId)) < 0) courses.push(courseById(curId));
+    var graded = isNew;
+    var html = '<h2>' + (isNew ? 'Quick reminder' : 'Edit reminder') + '</h2>' +
+      '<div class="field"><label for="rText">What</label><input type="text" id="rText" maxlength="200" autocomplete="off" placeholder="Turn in essay" value="' + esc(rem ? rem.text : '') + '" translate="no"></div>' +
+      '<div class="field"><label for="rDate">Date <span class="opt">optional</span></label><input type="date" id="rDate" value="' + (rem && rem.date || '') + '"></div>' +
+      '<div class="field"><label for="rCourse">Course <span class="opt">optional</span></label><select id="rCourse">' +
+        '<option value="">No course</option>' +
+        courses.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === curId ? ' selected' : '') + ' translate="no">' + esc(c.name) + '</option>'; }).join('') +
+      '</select></div>' +
+      '<div class="field-inline" id="rGradedField"><span>It’s graded<small class="field-sub">Saved as a pending task in the course</small></span>' + switchHTML('r-graded', graded) + '</div>' +
+      '<div class="field" id="rCatField"><label for="rCat">Category</label><select id="rCat" translate="no"></select></div>' +
+      '<p class="field-hint" id="rDateHint">Without a date it’s saved in the course but doesn’t show in Coming up.</p>' +
+      '<div class="field-error" data-main></div>' +
+      '<div class="sheet-actions"><button class="btn" data-act="cancel">Cancel</button>' +
+      '<button class="btn btn-primary" data-act="save">' + (isNew ? 'Add' : 'Save') + '</button></div>' +
+      (isNew ? '' : '<div class="danger-zone"><button class="text-btn text-btn-danger" data-act="delete">Delete reminder</button></div>');
+    openSheet(html, function (bd) {
+      function course() { var id = val(bd, '#rCourse'); return id ? courseById(id) : null; }
+      function canGrade(c) { return c && c.mode === 'weighted' && c.categories.length > 0; }
+      function sync() {
+        var c = course(), g = canGrade(c);
+        q(bd, '#rGradedField').classList.toggle('hidden', !g);
+        var cats = g ? c.categories : [];
+        q(bd, '#rCatField').classList.toggle('hidden', !(g && graded && cats.length > 1));
+        var sel = q(bd, '#rCat');
+        if (sel.dataset.course !== (c ? c.id : '')) {
+          sel.dataset.course = c ? c.id : '';
+          sel.innerHTML = cats.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.name) + ' (' + G.fmtNum(k.weight) + '%)</option>'; }).join('');
+        }
+        q(bd, '#rDateHint').classList.toggle('hidden', !(g && graded && !val(bd, '#rDate')));
+      }
+      q(bd, '#rCourse').addEventListener('change', sync);
+      q(bd, '#rDate').addEventListener('input', sync);
+      q(bd, '#rDate').addEventListener('change', sync);
+      bd._sws['r-graded'] = function (on) { graded = on; sync(); };
+      sync();
+      if (isNew) setTimeout(function () { q(bd, '#rText').focus(); }, 350);
+      bd._acts.cancel = function () { closeSheet(bd); };
+      bd._acts.save = function () {
+        var text = val(bd, '#rText').trim();
+        if (!text) { setErr(bd, 'Write what you want to remember.'); return; }
+        var date = val(bd, '#rDate') || null;
+        var c = course();
+        if (canGrade(c) && graded) {
+          var cat = findCategory(c, val(bd, '#rCat')) || c.categories[0];
+          cat.items.push({ id: S.uid('i'), name: text, status: 'pending', done: false, score: null, points: null, max: null, date: date, weight: null, adjustments: [] });
+          if (rem) data.reminders = reminders().filter(function (r) { return r !== rem; });
+          closeSheet(bd);
+          commit(text + ' · pending');
+          return;
+        }
+        if (rem) { rem.text = text; rem.date = date; rem.courseId = c ? c.id : null; }
+        else reminders().push({ id: S.uid('r'), text: text, date: date, courseId: c ? c.id : null, createdAt: Date.now() });
+        closeSheet(bd);
+        refreshUserText();
+        commit();
+      };
+      bd._acts['delete'] = function () {
+        var list = reminders(), at = list.indexOf(rem);
+        list.splice(at, 1);
+        closeSheet(bd);
+        commit();
+        showToast('Reminder deleted', { action: 'Undo', onAction: function () { reminders().splice(at, 0, rem); commit(); } });
+      };
+    });
+  }
+
   // ---------- item ----------
 
   function adjEditorHTML(list) {
@@ -3194,6 +3293,23 @@
     back: function () { closeTop(); },
     'open-term': function (el) { push('term', el.dataset.id, el); },
     'open-course': function (el) { push('course', el.dataset.id, el); },
+    'add-rem': function () { reminderSheet(null); },
+    'edit-rem': function (el) { if (Date.now() - holdFiredAt < 800) return; reminderSheet(el.dataset.id); },
+    'rem-done': function (el) {
+      var list = reminders();
+      var rem = list.filter(function (r) { return r.id === el.dataset.id; })[0];
+      if (!rem) return;
+      var row = el.closest('.up-row');
+      if (row) { row.classList.add('is-done', 'is-new'); el.setAttribute('aria-checked', 'true'); }
+      setTimeout(function () {
+        var at = list.indexOf(rem);
+        if (at < 0) return;
+        list.splice(at, 1);
+        persist();
+        slideRows(rem.id, renderAll);
+        showToast(rem.text + ' · done', { action: 'Undo', onAction: function () { reminders().splice(Math.min(at, reminders().length), 0, rem); persist(); slideRows(rem.id, renderAll); } });
+      }, reducedMotion() ? 0 : 380);
+    },
     'toggle-upcoming': function () { ui.showAllUpcoming = !ui.showAllUpcoming; renderTab('overview'); },
     'toggle-done': function (el) {
       var c = courseById(el.dataset.course);

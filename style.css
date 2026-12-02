@@ -1068,3 +1068,6 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .alt-new .field select { width: 100%; }
 .alt-new-actions { display: flex; gap: 0.6rem; justify-content: flex-end; margin-bottom: 0.5rem; }
 .alt-new-actions .btn { flex: 0 0 auto; }
+.field-sub { display: block; color: var(--ink-soft); font-size: 0.8rem; }
+.up-rem-tag { display: inline-flex; align-items: center; gap: 0.25rem; }
+.up-rem-tag .icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

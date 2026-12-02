@@ -452,7 +452,19 @@
     'New': 'Nuevo',
     'In option B': 'En la opción B',
     'Give the item a name.': 'Ponle nombre al elemento.',
-    'Enter a grade from 0 to 10, or points like 17/20. Or leave it empty.': 'Escribe una calificación de 0 a 10, o puntos como 17/20. O déjalo vacío.'
+    'Enter a grade from 0 to 10, or points like 17/20. Or leave it empty.': 'Escribe una calificación de 0 a 10, o puntos como 17/20. O déjalo vacío.',
+    'Add quick reminder': 'Agregar recordatorio rápido',
+    'Quick reminder': 'Recordatorio rápido',
+    'Edit reminder': 'Editar recordatorio',
+    'Reminder': 'Recordatorio',
+    'Turn in essay': 'Entregar ensayo',
+    'No course': 'Sin materia',
+    'It’s graded': 'Lleva calificación',
+    'Saved as a pending task in the course': 'Se guarda como pendiente en la materia',
+    'Without a date it’s saved in the course but doesn’t show in Coming up.': 'Sin fecha se guarda en la materia pero no aparece en Próximo.',
+    'Write what you want to remember.': 'Escribe lo que quieres recordar.',
+    'Delete reminder': 'Eliminar recordatorio',
+    'Reminder deleted': 'Recordatorio eliminado'
   });
   // Tried before the general patterns above, which would otherwise catch these first.
   [
@@ -460,6 +472,8 @@
     [/^The rounded final is (\d+) now, (\d+) with option B\.$/, 'La final redondeada es $1 ahora y $2 con la opción B.'],
     [/^Now in (.+)$/, 'Ahora en $1'],
     [/^Goes in (.+)$/, 'Va en $1'],
+    [/^(.+) · done$/, function (m, a) { return a + ' · hecho'; }],
+    [/^(Expected|Final|Projected|Cumulative) stays$/, function (m, w) { return { Expected: 'Esperada', Final: 'Final', Projected: 'Proyectado', Cumulative: 'Acumulado' }[w] + ' igual'; }],
     [/^Category for (.+)$/, 'Categoría para $1'],
     [/^Remove ([^?]+)$/, 'Quitar $1'],
     [/^Total ([\d.]+)%$/, 'Total $1%']

@@ -9,7 +9,7 @@
 
   var DATA_KEY = 'aceit.data';
   var PREFIX = 'aceit.';
-  var SCHEMA_VERSION = 2;
+  var SCHEMA_VERSION = 3;
   var APP_ID = 'ace-it';
 
   // localStorage in the browser; an in-memory stand-in in Node or if storage is blocked.
@@ -57,7 +57,7 @@
   }
 
   function freshData() {
-    return { schemaVersion: SCHEMA_VERSION, onboarded: false, settings: defaultSettings(), terms: [], courses: [] };
+    return { schemaVersion: SCHEMA_VERSION, onboarded: false, settings: defaultSettings(), terms: [], courses: [], reminders: [] };
   }
 
   // ---------- migrations ----------
@@ -87,6 +87,11 @@
         delete c.altWeights;
         delete c.weightsUnconfirmed;
       });
+      return d;
+    },
+    // Quick reminders from Coming up: their own list, outside any course.
+    function v2to3(d) {
+      if (!Array.isArray(d.reminders)) d.reminders = [];
       return d;
     }
   ];
@@ -211,12 +216,23 @@
     var courses = (Array.isArray(d.courses) ? d.courses : []).filter(Boolean)
       .map(function (c) { return normCourse(c, termIds, settings.defaultThreshold); })
       .filter(function (c) { return c.termId; });
+    var courseIds = courses.map(function (c) { return c.id; });
+    var reminders = (Array.isArray(d.reminders) ? d.reminders : []).filter(function (r) { return r && typeof r === 'object' && str(r.text).trim(); }).map(function (r) {
+      return {
+        id: str(r.id) || uid('r'),
+        text: str(r.text).trim().slice(0, 200),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(str(r.date)) ? r.date : null,
+        courseId: courseIds.indexOf(r.courseId) >= 0 ? r.courseId : null,
+        createdAt: isNum(r.createdAt) ? r.createdAt : 0
+      };
+    });
     return {
       schemaVersion: SCHEMA_VERSION,
       onboarded: d.onboarded === true || terms.length > 0,
       settings: settings,
       terms: terms,
-      courses: courses
+      courses: courses,
+      reminders: reminders
     };
   }
 
