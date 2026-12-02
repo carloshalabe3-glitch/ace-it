@@ -1071,3 +1071,17 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .field-sub { display: block; color: var(--ink-soft); font-size: 0.8rem; }
 .up-rem-tag { display: inline-flex; align-items: center; gap: 0.25rem; }
 .up-rem-tag .icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Typing in a sheet: it sits on the keyboard (--kb from the bottom), solid instead of
+   blurred so it moves smoothly, and never taller than what's left above the keyboard. */
+.sheet-backdrop.is-open .sheet { transform: translateY(calc(-1 * var(--kb, 0px))); }
+.sheet-backdrop.is-typing .sheet {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  background: var(--sheet-solid);
+}
+.sheet-backdrop.is-open.is-typing .sheet { transition: transform 320ms cubic-bezier(0.2, 0.85, 0.25, 1); }
+.sheet-backdrop.kb-up .sheet {
+  max-height: calc(var(--vis, 90dvh) - 12px);
+  padding-bottom: 1rem;
+}
+.focus-proxy { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; pointer-events: none; caret-color: transparent; }

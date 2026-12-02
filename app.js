@@ -2118,6 +2118,106 @@
     bd.classList.remove('is-open');
     setTimeout(function () { bd.remove(); }, 380);
   }
+  // ---------- the iPhone keyboard and sheets ----------
+  // A web app isn't told about the keyboard ahead of time: the visible area just shrinks
+  // once it's up, and iOS pushes the whole page up to show the field. Instead, an open
+  // sheet rides up to sit right on top of the keyboard (gliding with it when we know its
+  // height from last time), drops its blur while you type, and comes back down with it.
+  var kbH = 0;
+  try { kbH = +localStorage.getItem('aceit.kb') || 0; } catch (e) {}
+  var kbDropT = null;
+  function topSheet() { var l = document.querySelectorAll('.sheet-backdrop.is-open'); return l[l.length - 1] || null; }
+  function typingField(el) {
+    return !!(el && el.matches && el.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="date"]), textarea') && el.closest('.sheet-backdrop'));
+  }
+  function setKb(bd, lift, visible) {
+    clearTimeout(bd._kbT);
+    bd.classList.add('is-typing', 'kb-up');
+    bd.style.setProperty('--kb', Math.max(0, lift) + 'px');
+    bd.style.setProperty('--vis', visible + 'px');
+  }
+  function dropKb(bd) {
+    if (!bd.classList.contains('kb-up')) { bd.classList.remove('is-typing'); return; }
+    bd.classList.remove('kb-up');
+    bd.style.setProperty('--kb', '0px');
+    clearTimeout(bd._kbT);
+    // The blur comes back once the sheet is down.
+    bd._kbT = setTimeout(function () { bd.classList.remove('is-typing'); }, 340);
+  }
+  function keepFieldInView(bd) {
+    var f = document.activeElement, sheet = bd.querySelector('.sheet');
+    if (!sheet || !f || !sheet.contains(f) || f.classList.contains('focus-proxy')) return;
+    var top = f.getBoundingClientRect().top - sheet.getBoundingClientRect().top + sheet.scrollTop;
+    var bottom = top + f.offsetHeight + 16;
+    if (bottom > sheet.scrollTop + sheet.clientHeight) sheet.scrollTop = bottom - sheet.clientHeight;
+    else if (top - 16 < sheet.scrollTop) sheet.scrollTop = Math.max(0, top - 16);
+  }
+  function wireKeyboard() {
+    var vv = window.visualViewport;
+    if (!vv) return;
+    function fit() {
+      var lift = window.innerHeight - vv.height;
+      var bd = topSheet();
+      if (lift > 120) {
+        if (Math.abs(lift - kbH) > 1) { kbH = Math.round(lift); try { localStorage.setItem('aceit.kb', String(kbH)); } catch (e) {} }
+        if (!bd) return;
+        // Where the visible area ends, measured from the bottom of the screen.
+        setKb(bd, window.innerHeight - vv.offsetTop - vv.height, vv.height);
+        clearTimeout(bd._viewT);
+        bd._viewT = setTimeout(function () { keepFieldInView(bd); }, 330);
+      } else if (bd) dropKb(bd);
+    }
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    document.addEventListener('focusin', function (e) {
+      if (!typingField(e.target)) return;
+      clearTimeout(kbDropT);
+      var bd = e.target.closest('.sheet-backdrop');
+      if (window.innerHeight - vv.height > 120) { fit(); return; }
+      // Keyboard on its way: start sliding up with it instead of waiting for it to land.
+      if (kbH) setKb(bd, kbH, window.innerHeight - kbH);
+      else bd.classList.add('is-typing');
+    });
+    document.addEventListener('focusout', function (e) {
+      if (!typingField(e.target)) return;
+      clearTimeout(kbDropT);
+      kbDropT = setTimeout(function () {
+        if (typingField(document.activeElement)) return;
+        var bd = topSheet();
+        // Leaving for a picker (a select or a date) lets the visible area decide.
+        if (bd && !(document.activeElement && bd.contains(document.activeElement) && document.activeElement.matches('select, input'))) dropKb(bd);
+      }, 40);
+    });
+  }
+
+  // Put the cursor in a field as the sheet opens. iOS only opens the keyboard for a focus
+  // made during the tap itself, so on a phone a stand-in field takes the focus right away
+  // (the keyboard starts coming up), and hands it to the real field once the sheet is in.
+  function focusField(bd, el, delay, after) {
+    if (!el) return;
+    var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    var proxy = null;
+    if (touch) {
+      proxy = document.createElement('input');
+      proxy.type = 'text';
+      proxy.className = 'focus-proxy';
+      proxy.tabIndex = -1;
+      proxy.setAttribute('aria-hidden', 'true');
+      proxy.setAttribute('autocomplete', 'off');
+      if (el.getAttribute('inputmode')) proxy.setAttribute('inputmode', el.getAttribute('inputmode'));
+      bd.appendChild(proxy);
+      try { proxy.focus({ preventScroll: true }); } catch (e) { proxy.focus(); }
+    }
+    setTimeout(function () {
+      var a = document.activeElement;
+      if (!bd._closing && (!a || a === document.body || a === proxy)) {
+        try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+        if (after) after();
+      }
+      if (proxy) proxy.remove();
+    }, delay);
+  }
+
   function q(bd, sel) { return bd.querySelector(sel); }
   function val(bd, sel) { var n = q(bd, sel); return n ? n.value : ''; }
   function setErr(bd, msg) { var n = q(bd, '.field-error[data-main]'); if (n) n.textContent = msg || ''; }
@@ -2364,7 +2464,7 @@
         return { cats: out };
       }
       sync();
-      if (isNew) setTimeout(function () { q(bd, '#cName').focus(); }, 350);
+      if (isNew) focusField(bd, q(bd, '#cName'), 350);
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts['save-another'] = function () { save(true); };
       bd._acts.save = function () { save(false); };
@@ -2516,7 +2616,7 @@
     openSheet(html, function (bd) {
       var box = q(bd, '#noteText');
       box.value = c.note ? c.note.text : '';
-      setTimeout(function () { box.focus(); if (c.note) box.setSelectionRange(box.value.length, box.value.length); }, 60);
+      focusField(bd, box, 350, function () { if (c.note) box.setSelectionRange(box.value.length, box.value.length); });
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts.save = function () {
         var text = box.value.replace(/\s+$/, '');
@@ -2632,7 +2732,7 @@
         q(bd, '#anAlt').innerHTML = optionsHTML(cats.length ? cats[cats.length - 1].id : null);
         btn.classList.add('hidden');
         q(bd, '#altNew').classList.remove('hidden');
-        setTimeout(function () { q(bd, '#anName').focus(); }, 50);
+        q(bd, '#anName').focus();   // in the tap itself, so the iPhone keyboard opens
       };
       bd._acts['alt-new-cancel'] = newFormClose;
       bd._acts['alt-new-add'] = function () {
@@ -2731,7 +2831,7 @@
       q(bd, '#rDate').addEventListener('change', sync);
       bd._sws['r-graded'] = function (on) { graded = on; sync(); };
       sync();
-      if (isNew) setTimeout(function () { q(bd, '#rText').focus(); }, 350);
+      if (isNew) focusField(bd, q(bd, '#rText'), 350);
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts.save = function () {
         var text = val(bd, '#rText').trim();
@@ -2836,7 +2936,7 @@
       q(bd, '#iDate').addEventListener('change', sync);
       sync(); preview();
       wireAdjEditor(bd, adj);
-      if (isNew) setTimeout(function () { q(bd, '#iName').focus(); }, 350);
+      if (isNew) focusField(bd, q(bd, '#iName'), 350);
       function save(another) {
         var name = val(bd, '#iName').trim() || q(bd, '#iName').placeholder;
         var parsed = null;
@@ -3567,6 +3667,7 @@
   wireTryTracks();
   wireGradeBars();
   wireHold();
+  wireKeyboard();
   I.watch(document);
   if (history.state && history.state.ace) history.replaceState(null, '');
   renderAll();
