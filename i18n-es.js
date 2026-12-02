@@ -443,13 +443,23 @@
     'Where each item goes': 'Dónde va cada elemento',
     'New category': 'Nueva categoría',
     'No items yet. Items you add later go in the category with the same name.': 'Aún no hay elementos. Los que agregues después van en la categoría con el mismo nombre.',
-    'Other grading removed': 'Otra forma de calificar eliminada'
+    'Other grading removed': 'Otra forma de calificar eliminada',
+    'Uses the grades you already have in this class.': 'Usa las calificaciones que ya tienes en esta materia.',
+    'Add an item': 'Agregar un elemento',
+    'Final project': 'Proyecto final',
+    'Leave empty if it’s not graded yet.': 'Déjalo vacío si aún no está calificado.',
+    'In this class': 'En esta materia',
+    'New': 'Nuevo',
+    'In option B': 'En la opción B',
+    'Give the item a name.': 'Ponle nombre al elemento.',
+    'Enter a grade from 0 to 10, or points like 17/20. Or leave it empty.': 'Escribe una calificación de 0 a 10, o puntos como 17/20. O déjalo vacío.'
   });
   // Tried before the general patterns above, which would otherwise catch these first.
   [
     [/^Edited (.+)$/, function (m, d) { return 'Editada el ' + d; }],
     [/^The rounded final is (\d+) now, (\d+) with option B\.$/, 'La final redondeada es $1 ahora y $2 con la opción B.'],
     [/^Now in (.+)$/, 'Ahora en $1'],
+    [/^Goes in (.+)$/, 'Va en $1'],
     [/^Category for (.+)$/, 'Categoría para $1'],
     [/^Remove ([^?]+)$/, 'Quitar $1'],
     [/^Total ([\d.]+)%$/, 'Total $1%']

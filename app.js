@@ -2535,7 +2535,17 @@
       '<button class="add-row" data-act="alt-add" style="border-top:none;padding-left:0"><svg><use href="#sym-plus"/></svg>Add a category</button>' +
       '<div class="sum-line" id="altSum"></div>' +
       '<div class="sheet-section">Where each item goes</div>' +
+      '<p class="field-hint alt-hint">Uses the grades you already have in this class.</p>' +
       '<div id="altItems"></div>' +
+      '<button class="add-row" data-act="alt-new" style="padding-left:0"><svg><use href="#sym-plus"/></svg>Add an item</button>' +
+      '<div id="altNew" class="alt-new hidden">' +
+        '<div class="field"><label for="anName">Name</label><input type="text" id="anName" maxlength="60" autocomplete="off" placeholder="Final project"></div>' +
+        '<div class="field"><label for="anScore">Grade <span class="opt">optional</span></label><input type="text" id="anScore" inputmode="decimal" autocomplete="off" placeholder="8.9 or 17/20"><p class="field-hint">Leave empty if it’s not graded yet.</p></div>' +
+        (c.categories.length > 1 ? '<div class="field"><label for="anOwn">In this class</label><select id="anOwn" translate="no">' + c.categories.map(function (g) { return '<option value="' + esc(g.id) + '">' + esc(g.name) + '</option>'; }).join('') + '</select></div>' : '') +
+        '<div class="field"><label for="anAlt">In option B</label><select id="anAlt" translate="no"></select></div>' +
+        '<div class="field-error" id="anErr"></div>' +
+        '<div class="alt-new-actions"><button class="btn" data-act="alt-new-cancel">Cancel</button><button class="btn btn-primary" data-act="alt-new-add">Add</button></div>' +
+      '</div>' +
       '<div class="field-error" data-main></div>' +
       '<div class="sheet-actions">' + (had ? '<button class="btn btn-danger" data-act="remove">Remove</button>' : '<button class="btn" data-act="cancel">Cancel</button>') +
       '<button class="btn btn-primary" data-act="save">Save</button></div>';
@@ -2556,9 +2566,14 @@
       }
       function drawItems() {
         q(bd, '#altItems').innerHTML = items.length ? items.map(function (it, i) {
-          return '<div class="alt-item"><span class="alt-item-name"><span class="row-title">' + esc(it.item.name) + '</span><small>Now in ' + esc(it.own.name) + '</small></span>' +
+          var x = it.item;
+          var gradeTxt = it.fresh && x.status !== 'graded' ? 'New' : x.status !== 'graded' ? 'Pending' : isNum(x.points) && isNum(x.max) ? G.fmtNum(x.points, 4) + '/' + G.fmtNum(x.max, 4) : G.fmtNum(x.score, 4);
+          var pend = x.status !== 'graded' && !it.fresh;
+          return '<div class="alt-item"><span class="alt-item-name"><span class="row-title">' + esc(x.name) + '</span><small><b class="alt-grade' + (pend ? ' is-pending' : '') + '">' + esc(gradeTxt) + '</b><span>' + (it.fresh ? 'Goes in ' : 'Now in ') + esc(it.own.name) + '</span></small></span>' +
             '<select class="input alt-pick" data-n="' + i + '" translate="no" aria-label="Category for ' + esc(it.item.name) + '">' + optionsHTML(pickOf(it)) + '</select></div>';
         }).join('') : '<p class="field-hint">No items yet. Items you add later go in the category with the same name.</p>';
+        var an = q(bd, '#anAlt');
+        if (an && an.options.length) { var v = an.value; an.innerHTML = optionsHTML(v); }
       }
       function sumLine() {
         var tot = cats.reduce(function (s, g) { return s + (isNum(g.weight) ? g.weight : 0); }, 0);
@@ -2571,7 +2586,7 @@
         var g = cats[+row.dataset.i];
         if (e.target.dataset.f === 'name') {
           g.name = e.target.value;
-          bd.querySelectorAll('.alt-pick option[value="' + cssEsc(g.id) + '"]').forEach(function (o) { o.textContent = g.name.trim() || 'New category'; });
+          bd.querySelectorAll('.alt-pick option[value="' + cssEsc(g.id) + '"], #anAlt option[value="' + cssEsc(g.id) + '"]').forEach(function (o) { o.textContent = g.name.trim() || 'New category'; });
         } else { var v = num(e.target.value); g.weight = v === null || isNaN(v) ? null : v; sumLine(); }
       });
       q(bd, '#altItems').addEventListener('change', function (e) {
@@ -2588,6 +2603,33 @@
         var gone = cats.splice(+el.dataset.i, 1)[0];
         Object.keys(place).forEach(function (k) { if (place[k] === gone.id) delete place[k]; });
         drawRows(); drawItems();
+      };
+      function newFormClose() {
+        q(bd, '#altNew').classList.add('hidden');
+        q(bd, '[data-act="alt-new"]').classList.remove('hidden');
+        q(bd, '#anErr').textContent = '';
+      }
+      bd._acts['alt-new'] = function (btn) {
+        q(bd, '#anName').value = ''; q(bd, '#anScore').value = '';
+        q(bd, '#anAlt').innerHTML = optionsHTML(cats.length ? cats[cats.length - 1].id : null);
+        btn.classList.add('hidden');
+        q(bd, '#altNew').classList.remove('hidden');
+        setTimeout(function () { q(bd, '#anName').focus(); }, 50);
+      };
+      bd._acts['alt-new-cancel'] = newFormClose;
+      bd._acts['alt-new-add'] = function () {
+        var name = val(bd, '#anName').trim();
+        if (!name) { q(bd, '#anErr').textContent = 'Give the item a name.'; return; }
+        var txt = val(bd, '#anScore').trim(), parsed = null;
+        if (txt) { parsed = G.parseScore(txt); if (!parsed) { q(bd, '#anErr').textContent = 'Enter a grade from 0 to 10, or points like 17/20. Or leave it empty.'; return; } }
+        var own = q(bd, '#anOwn') ? findCategory(c, val(bd, '#anOwn')) : c.categories[0];
+        var it = { id: S.uid('i'), name: name, status: parsed ? 'graded' : 'pending', done: false,
+          score: parsed ? parsed.score : null, points: parsed && isNum(parsed.max) ? parsed.points : null, max: parsed && isNum(parsed.max) ? parsed.max : null,
+          date: null, weight: null, adjustments: [] };
+        items.push({ item: it, own: own, fresh: true });
+        place[it.id] = val(bd, '#anAlt');
+        newFormClose();
+        drawItems();
       };
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts.remove = function () {
@@ -2611,6 +2653,8 @@
           var dflt = G.altPlace({ altGrading: { categories: cats, place: {} } }, it.item, it.own);
           if (p !== dflt) keep[it.item.id] = p;
         });
+        // Items added here go into the class itself, in the category picked under "In this class".
+        items.forEach(function (it) { if (it.fresh) it.own.items.push(it.item); });
         c.altGrading = { categories: cats.map(function (g) { return { id: g.id, name: g.name.trim(), weight: g.weight }; }), place: keep };
         closeSheet(bd);
         commit();

@@ -1060,3 +1060,11 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .alt-item-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .alt-item-name small { color: var(--ink-soft); font-size: 0.78rem; }
 .alt-pick { width: 44%; max-width: 190px; flex-shrink: 0; -webkit-appearance: none; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-mute) 50%), linear-gradient(135deg, var(--ink-mute) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 2rem; }
+.alt-hint { margin: -0.2rem 0 0.4rem; }
+.alt-item-name small { display: flex; gap: 0.4rem; align-items: baseline; }
+.alt-grade { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.alt-grade.is-pending { font-weight: 500; color: var(--ink-soft); }
+.alt-new { border-top: 1px solid var(--line); padding-top: 0.75rem; margin-top: 0.25rem; }
+.alt-new .field select { width: 100%; }
+.alt-new-actions { display: flex; gap: 0.6rem; justify-content: flex-end; margin-bottom: 0.5rem; }
+.alt-new-actions .btn { flex: 0 0 auto; }
