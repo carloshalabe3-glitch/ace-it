@@ -1,4 +1,4 @@
-# Ace It
+# Ace Compass
 
 A private grade calculator and grade log for a university degree, installable on iPhone from Safari (Share → Add to Home Screen).
 

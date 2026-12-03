@@ -1,4 +1,4 @@
-/* Spanish (Mexico) for Ace It. Keys are the English text the app shows.
+/* Spanish (Mexico) for Ace Compass. Keys are the English text the app shows.
    Words: course = materia, term = periodo, grade = calificación, average = promedio. */
 (function (I) {
   'use strict';
@@ -8,7 +8,7 @@
   I.add({
     // ---------- tabs, titles, common buttons ----------
     'Overview': 'Resumen', 'Terms': 'Periodos', 'Settings': 'Ajustes',
-    'Ace It backup': 'Respaldo de Ace It',
+    'Ace Compass backup': 'Respaldo de Ace Compass',
     'Back': 'Atrás', 'Cancel': 'Cancelar', 'Close': 'Cerrar', 'Continue': 'Continuar', 'Done': 'Listo',
     'Edit': 'Editar', 'Save': 'Guardar', 'Delete': 'Eliminar', 'Remove': 'Quitar', 'Reset': 'Restablecer',
     'Restore': 'Restaurar', 'Erase': 'Borrar', 'Undo': 'Deshacer', 'Fill': 'Llenar', 'Enter': 'Capturar',
@@ -22,8 +22,8 @@
 
     // ---------- first launch ----------
     'Every grade,': 'Cada calificación,', 'one clear average.': 'un promedio claro.',
-    'Ace It predicts your final grades, tells you what you need on what’s left, and tracks your cumulative average across your whole degree.':
-      'Ace It predice tus calificaciones finales, te dice lo que necesitas en lo que falta y lleva tu promedio acumulado de toda la carrera.',
+    'Ace Compass predicts your final grades, tells you what you need on what’s left, and tracks your cumulative average across your whole degree.':
+      'Ace Compass predice tus calificaciones finales, te dice lo que necesitas en lo que falta y lleva tu promedio acumulado de toda la carrera.',
     'Start from scratch': 'Empezar desde cero', 'Restore from backup': 'Restaurar un respaldo',
     'Everything stays on this iPhone. No account, no cloud.': 'Todo se queda en este iPhone. Sin cuenta, sin nube.',
     'Your degree': 'Tu carrera', 'You can change these any time in Settings.': 'Puedes cambiar esto cuando quieras en Ajustes.',
@@ -217,7 +217,7 @@
     'No goals set. Tap Edit to add one.': 'Sin metas. Toca Editar para agregar una.',
     'Your data': 'Tus datos', 'Backup and restore': 'Respaldo y restauración', 'Not backed up yet': 'Aún sin respaldo', 'Storage': 'Almacenamiento',
     'Protected: the browser won’t clear it to save space.': 'Protegido: el navegador no lo borrará para liberar espacio.',
-    'Not protected yet. Add Ace It to your Home Screen to keep it safe.': 'Aún sin proteger. Agrega Ace It a tu pantalla de inicio para protegerlo.',
+    'Not protected yet. Add Ace Compass to your Home Screen to keep it safe.': 'Aún sin proteger. Agrega Ace Compass a tu pantalla de inicio para protegerlo.',
     'Saved on this device.': 'Guardado en este dispositivo.',
     'Erase all data': 'Borrar todos los datos', 'Erase all data?': '¿Borrar todos los datos?',
     'Every term, course and grade on this phone is deleted. Save a backup first if you might want it back.':
@@ -225,8 +225,8 @@
     'Courses expected to finish below this are flagged at risk.': 'Las materias que se espera terminen por debajo se marcan en riesgo.',
     'Courses you haven’t added yet count at this grade in the projected average. Leave it empty to use your Goal.':
       'Las materias que aún no agregas cuentan con esta calificación en el promedio proyectado. Déjalo vacío para usar tu Meta.',
-    'Optional. With it, Ace It plans your whole degree: the average you need on every remaining course, and how many 9s you can afford. Summer courses don’t change the total; they just come out of later terms.':
-      'Opcional. Con esto, Ace It planea toda tu carrera: el promedio que necesitas en cada materia restante y cuántos 9 te puedes permitir. Las materias de verano no cambian el total; solo salen de periodos posteriores.',
+    'Optional. With it, Ace Compass plans your whole degree: the average you need on every remaining course, and how many 9s you can afford. Summer courses don’t change the total; they just come out of later terms.':
+      'Opcional. Con esto, Ace Compass planea toda tu carrera: el promedio que necesitas en cada materia restante y cuántos 9 te puedes permitir. Las materias de verano no cambian el total; solo salen de periodos posteriores.',
     'Use Goal': 'Usar Meta', 'Enter a number.': 'Escribe un número.', 'Enter a whole number.': 'Escribe un número entero.',
     'Each goal is checked against your unrounded cumulative average. 9.47 doesn’t reach 9.5.':
       'Cada meta se compara con tu promedio acumulado sin redondear. 9.47 no alcanza 9.5.',
@@ -239,10 +239,10 @@
     'Backup copied. Paste it somewhere safe.': 'Respaldo copiado. Pégalo en un lugar seguro.',
     'Backup saved.': 'Respaldo guardado.', 'Backup file saved.': 'Archivo de respaldo guardado.',
     "Couldn't copy. Use Save backup file instead.": 'No se pudo copiar. Usa Guardar archivo de respaldo.',
-    'That file isn’t a backup. Check you picked an Ace It backup.': 'Ese archivo no es un respaldo. Revisa que elegiste un respaldo de Ace It.',
-    'That doesn’t look like an Ace It backup.': 'Eso no parece un respaldo de Ace It.',
-    'That backup is from a newer version of Ace It. Update the app (close and reopen it) and try again.':
-      'Ese respaldo es de una versión más nueva de Ace It. Actualiza la app (ciérrala y ábrela) e inténtalo de nuevo.',
+    'That file isn’t a backup. Check you picked an Ace Compass backup.': 'Ese archivo no es un respaldo. Revisa que elegiste un respaldo de Ace Compass.',
+    'That doesn’t look like an Ace Compass backup.': 'Eso no parece un respaldo de Ace Compass.',
+    'That backup is from a newer version of Ace Compass. Update the app (close and reopen it) and try again.':
+      'Ese respaldo es de una versión más nueva de Ace Compass. Actualiza la app (ciérrala y ábrela) e inténtalo de nuevo.',
     'That backup couldn’t be read.': 'No se pudo leer ese respaldo.', 'That file couldn’t be opened.': 'No se pudo abrir ese archivo.',
     'Replace everything?': '¿Reemplazar todo?',
     "Couldn't save. Your phone may be out of storage.": 'No se pudo guardar. Puede que tu teléfono no tenga espacio.'

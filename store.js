@@ -1,4 +1,4 @@
-/* Ace It storage. Every read and write of saved data goes through here, so a sync
+/* Ace Compass storage. Every read and write of saved data goes through here, so a sync
    layer can be added later without touching the screens.
    Loads in the browser as window.Store and in Node with require('./store.js'). */
 (function (root, factory) {
@@ -304,7 +304,7 @@
     }, null, 2);
   }
 
-  // Accepts an Ace It backup file (or bare saved data). Throws Error('not-backup' |
+  // Accepts an Ace Compass backup file (or bare saved data). Throws Error('not-backup' |
   // 'newer-version' | 'bad-json') when it can't be used.
   function parseBackup(text) {
     var obj;
@@ -327,7 +327,7 @@
   function backupFileName() {
     var d = new Date();
     var p = function (n) { return n < 10 ? '0' + n : String(n); };
-    return 'ace-it-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '.json';
+    return 'ace-compass-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '.json';
   }
 
   // ---------- persistent storage ----------

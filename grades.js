@@ -1,4 +1,4 @@
-/* Ace It grade math. Pure functions only: no DOM, no storage.
+/* Ace Compass grade math. Pure functions only: no DOM, no storage.
    Loads in the browser as window.Grades and in Node with require('./grades.js'). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();

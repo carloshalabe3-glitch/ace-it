@@ -1,4 +1,4 @@
-// Ace It tests: `node tests/run.js` (or `npm test`). No dependencies.
+// Ace Compass tests: `node tests/run.js` (or `npm test`). No dependencies.
 // Uses made-up courses only. Checks against your real data live outside the repo
 // (../ace-it-private/seed.test.js) and run here too when that folder exists.
 'use strict';

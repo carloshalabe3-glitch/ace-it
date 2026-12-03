@@ -1,6 +1,6 @@
 {
-  "name": "Ace It — Grade Calculator",
-  "short_name": "Ace It",
+  "name": "Ace Compass — Grade Calculator",
+  "short_name": "Ace Compass",
   "description": "A private grade calculator and grade log for your degree. Everything stays on your device.",
   "start_url": "./index.html",
   "scope": "./",

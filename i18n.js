@@ -1,4 +1,4 @@
-/* Ace It languages. English is written in the app itself; this module turns what the
+/* Ace Compass languages. English is written in the app itself; this module turns what the
    app puts on screen into the chosen language: text, placeholders, labels and titles.
    Anything the person typed (course, item, category, term and professor names) is never
    translated. Loads in the browser as window.I18N and in Node with require('./i18n.js'). */

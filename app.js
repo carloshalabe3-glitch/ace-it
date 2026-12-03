@@ -867,7 +867,7 @@
   function renderOverview(el) {
     var s = G.summarize(data);
     var addBtn = '<button class="icon-btn icon-btn-primary" data-act="quick-add" aria-label="Add a course"><svg><use href="#sym-plus"/></svg></button>';
-    var h = '<header class="topbar"><div class="brand">' + brandMarkHTML() + '<h1>Ace It</h1></div>' + addBtn + '</header>';
+    var h = '<header class="topbar"><div class="brand">' + brandMarkHTML() + '<h1>Ace Compass</h1></div>' + addBtn + '</header>';
 
     if (!data.terms.length) {
       h += '<div class="card">' + emptyHTML('terms', 'Add your first term', 'Start with the semester you’re in now, or the first one you finished. Then add its courses.', 'Add a term', 'add-term') + '</div>';
@@ -1602,7 +1602,7 @@
     g.fillStyle = '#fff'; g.fill(new Path2D('M38.5 2l1.85 6.15L46.5 10l-6.15 1.85L38.5 18l-1.85-6.15L30.5 10l6.15-1.85z'));
     g.restore();
     g.fillStyle = '#fff'; g.font = font('800', 58); g.textBaseline = 'alphabetic';
-    g.fillText('Ace It', 210, 172);
+    g.fillText('Ace Compass', 210, 172);
     // title + big average
     g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('700', 40);
     g.fillText(T(t.kind === 'summer' ? 'Summer recap' : 'Semester recap').toUpperCase() + ' · ' + T(termLabel(t)).toUpperCase(), 90, 330);
@@ -1644,7 +1644,7 @@
     g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(90, base, W - 180, 3);
     c.toBlob(function (blob) {
       if (!blob) { showToast('Couldn’t make the image.'); return; }
-      var name = 'ace-it-' + termLabel(t).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-recap.png';
+      var name = 'ace-compass-' + termLabel(t).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-recap.png';
       var file = null;
       try { file = new File([blob], name, { type: 'image/png' }); } catch (e) {}
       if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -2283,13 +2283,13 @@
       '<div class="settings-row" style="cursor:default"><span class="row-main"><b>Storage</b><small id="persistStatus">Checking…</small></span></div>' +
       '</section>';
     h += '<div class="danger-zone"><button class="text-btn text-btn-danger" data-act="erase-all">Erase all data</button></div>';
-    h += '<div class="about"><svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">' + MARK_PATHS + '</svg><p><b>Ace It</b> keeps your grades on this iPhone only. No account, no cloud.</p>' +
+    h += '<div class="about"><svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">' + MARK_PATHS + '</svg><p><b>Ace Compass</b> keeps your grades on this iPhone only. No account, no cloud.</p>' +
       '<p class="about-version">Version ' + APP_VERSION + ' · data format ' + S.SCHEMA_VERSION + '</p></div>';
     el.innerHTML = h;
     S.persistenceStatus().then(function (p) {
       var node = $('persistStatus');
       if (!node) return;
-      node.textContent = p === true ? 'Protected: the browser won’t clear it to save space.' : p === false ? 'Not protected yet. Add Ace It to your Home Screen to keep it safe.' : 'Saved on this device.';
+      node.textContent = p === true ? 'Protected: the browser won’t clear it to save space.' : p === false ? 'Not protected yet. Add Ace Compass to your Home Screen to keep it safe.' : 'Saved on this device.';
     });
   }
 
@@ -3326,7 +3326,7 @@
     var file = null;
     try { file = new File([blob], name, { type: 'application/json' }); } catch (e) {}
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: 'Ace It backup' }).then(function () { markBackedUp(); showToast('Backup saved.'); }, function (err) {
+      navigator.share({ files: [file], title: 'Ace Compass backup' }).then(function () { markBackedUp(); showToast('Backup saved.'); }, function (err) {
         if (err && err.name !== 'AbortError') downloadBlob(blob, name);
       });
       return;
@@ -3344,9 +3344,9 @@
   }
 
   var RESTORE_ERRORS = {
-    'bad-json': 'That file isn’t a backup. Check you picked an Ace It backup.',
-    'not-backup': 'That doesn’t look like an Ace It backup.',
-    'newer-version': 'That backup is from a newer version of Ace It. Update the app (close and reopen it) and try again.'
+    'bad-json': 'That file isn’t a backup. Check you picked an Ace Compass backup.',
+    'not-backup': 'That doesn’t look like an Ace Compass backup.',
+    'newer-version': 'That backup is from a newer version of Ace Compass. Update the app (close and reopen it) and try again.'
   };
 
   function tryRestore(text, bd) {
@@ -3424,7 +3424,7 @@
     } else if (s.step === 0) {
       h += '<div class="setup-mark"><svg class="brand-draw is-intro" viewBox="0 0 48 48" aria-hidden="true">' + MARK_PATHS + '</svg></div>' +
         '<h2>Every grade,<br>one clear average.</h2>' +
-        '<p class="setup-lede">Ace It predicts your final grades, tells you what you need on what’s left, and tracks your cumulative average across your whole degree.</p>' +
+        '<p class="setup-lede">Ace Compass predicts your final grades, tells you what you need on what’s left, and tracks your cumulative average across your whole degree.</p>' +
         '<div class="setup-foot"><button class="btn btn-primary btn-lg btn-block" data-act="setup-next">Start from scratch</button>' +
         '<button class="btn btn-lg btn-block" data-act="setup-restore">Restore from backup</button>' +
         '<p class="setup-small">Everything stays on this iPhone. No account, no cloud.</p></div>';
@@ -3608,7 +3608,7 @@
     },
     'edit-tiers': tiersSheet,
     'set-total': function () {
-      numberSheet({ title: 'Total courses in degree', text: 'Optional. With it, Ace It plans your whole degree: the average you need on every remaining course, and how many 9s you can afford. Summer courses don’t change the total; they just come out of later terms.', value: data.settings.totalCourses, min: 1, max: 200, integer: true, allowEmpty: true, placeholder: 'Not set',
+      numberSheet({ title: 'Total courses in degree', text: 'Optional. With it, Ace Compass plans your whole degree: the average you need on every remaining course, and how many 9s you can afford. Summer courses don’t change the total; they just come out of later terms.', value: data.settings.totalCourses, min: 1, max: 200, integer: true, allowEmpty: true, placeholder: 'Not set',
         onSave: function (v) { data.settings.totalCourses = v; commit(); } });
     },
     'set-passing': function () {
