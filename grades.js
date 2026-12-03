@@ -521,7 +521,12 @@
       if (isNum(f)) { before.sum += f; before.n++; }
     });
     var termSum = sum(rows.map(function (x) { return x.final; }));
-    var best = rows.slice().sort(function (a, b) { return b.final - a.final || (isNum(b.raw) ? b.raw : 0) - (isNum(a.raw) ? a.raw : 0); })[0];
+    // Best: the highest final; a higher grade before rounding breaks a tie. Still tied = all of them.
+    var topFinal = Math.max.apply(null, rows.map(function (x) { return x.final; }));
+    var tops = rows.filter(function (x) { return x.final === topFinal; });
+    var topRaw = Math.max.apply(null, tops.map(function (x) { return isNum(x.raw) ? x.raw : -1; }));
+    var bestAll = tops.filter(function (x) { return (isNum(x.raw) ? x.raw : -1) >= topRaw - EPS; });
+    var best = bestAll[0];
     var buckets = { 10: 0, 9: 0, 8: 0, 7: 0, 6: 0 };
     rows.forEach(function (x) { buckets[x.final >= 10 ? 10 : x.final <= 6 ? 6 : x.final]++; });
     return {
@@ -530,6 +535,7 @@
       before: before.n ? before.sum / before.n : null,
       after: (before.sum + termSum) / (before.n + rows.length),
       best: best,
+      bestAll: bestAll,
       roundedUp: rows.filter(function (x) { return isNum(x.raw) && x.final > x.raw + EPS; }).length,
       buckets: buckets
     };

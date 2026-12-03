@@ -1557,7 +1557,14 @@
   function recapHTML(t, rc) {
     var lines = '';
     lines += '<div class="rc-line"><span>Cumulative</span><b class="num">' + (isNum(rc.before) ? '<span class="rc-was">' + G.fmtAvg(rc.before) + '</span>' + ARROW : '') + G.fmtAvg(rc.after) + '</b></div>';
-    lines += '<div class="rc-line"><span>Best class</span><b><span translate="no">' + esc(rc.best.name) + '</span> · ' + rc.best.final + '</b></div>';
+    var ba = rc.bestAll || [rc.best];
+    if (ba.length === 1) lines += '<div class="rc-line"><span>Best class</span><b><span translate="no">' + esc(ba[0].name) + '</span> · ' + ba[0].final + '</b></div>';
+    else if (ba.length === 2) lines += '<div class="rc-line"><span>Best classes</span><b><span translate="no">' + esc(ba[0].name + ', ' + ba[1].name) + '</span> · ' + ba[0].final + '</b></div>';
+    else {
+      // A real tie: say how many, and tap to see which ones.
+      lines += '<button class="rc-line rc-tie" data-act="recap-best" aria-expanded="false"><span>Best classes</span><b>' + tieText(ba) + icon('chev', 'rc-chev') + '</b></button>' +
+        '<div class="rc-best-list hidden">' + ba.map(function (x) { return '<span translate="no">' + esc(x.name) + '</span>'; }).join('') + '</div>';
+    }
     if (rc.roundedUp) lines += '<div class="rc-line"><span>Rounded up</span><b>' + plural(rc.roundedUp, 'final') + '</b></div>';
     var max = Math.max.apply(null, [10, 9, 8, 7, 6].map(function (k) { return rc.buckets[k]; }));
     var bars = [10, 9, 8, 7, 6].map(function (k) {
@@ -1569,6 +1576,8 @@
       '<div class="rc-avg"><span class="num">' + G.fmtAvg(rc.average) + '</span><small>Term average · ' + plural(rc.count, 'course') + '</small></div>' +
       '<div class="rc-lines">' + lines + '</div><div class="rc-bars">' + bars + '</div></section>';
   }
+
+  function tieText(list) { var f = list[0].final; return list.length + ' with ' + (f === 8 ? 'an ' : 'a ') + f; }
 
   // The recap as a picture to keep or send: drawn on a canvas in the hero colors.
   function recapImage(t) {
@@ -1602,8 +1611,11 @@
     g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('600', 40);
     g.fillText(T('Term average · ' + plural(rc.count, 'course')), 90, 630);
     // lines
+    var ba = rc.bestAll || [rc.best];
     var rows = [[T('Cumulative'), (isNum(rc.before) ? G.fmtAvg(rc.before) + '  →  ' : '') + G.fmtAvg(rc.after)],
-      [T('Best class'), rc.best.name + ' · ' + rc.best.final]];
+      ba.length === 1 ? [T('Best class'), ba[0].name + ' · ' + ba[0].final]
+        : ba.length === 2 ? [T('Best classes'), ba[0].name + ', ' + ba[1].name + ' · ' + ba[0].final]
+          : [T('Best classes'), T(tieText(ba))]];
     if (rc.roundedUp) rows.push([T('Rounded up'), T(plural(rc.roundedUp, 'final'))]);
     var y0 = 735;
     rows.forEach(function (row, i) {
@@ -3570,6 +3582,12 @@
       showToast('Absence added · ' + (isNum(a.limit) ? a.count + ' of ' + a.limit : a.count + ' so far'), { action: 'Undo', onAction: function () { if (a.count > 0) a.count--; commit(); } });
     },
     'abs-minus': function () { var c = currentCourse(); if (!c || !c.absences || !c.absences.count) return; c.absences.count--; commit(); },
+    'recap-best': function (el) {
+      var list = el.nextElementSibling;
+      var open = list.classList.toggle('hidden') === false;
+      el.classList.toggle('is-open', open);
+      el.setAttribute('aria-expanded', String(open));
+    },
     'recap-image': function (el) { var t = termById(el.dataset.id); if (t) recapImage(t); },
     'edit-alt': function () { var c = currentCourse(); if (c) altSheet(c); },
     'add-item': function (el) { var c = currentCourse(); if (c) itemSheet(c, null, el.dataset.cat); },

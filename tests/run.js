@@ -371,7 +371,16 @@ test('term recap: only for a finished term; cumulative before and after, best, r
       categories: [{ id: 'g', name: 'G', weight: 100, items: [{ id: 'i', name: 'i', status: 'graded', score: 8.6, adjustments: [] }] }] }] };
   var r = G.termRecap(d, 't2');
   eq(r.count, 2); eq(r.average, 9.5); eq(r.before, 8); near(r.after, 9);
-  eq(r.best.name, 'B'); eq(r.roundedUp, 1); eq(r.buckets[10], 1); eq(r.buckets[9], 1);
+  eq(r.best.name, 'B'); eq(r.bestAll.length, 1); eq(r.roundedUp, 1);
+  // a tie the raw grade can't break lists every class; one it can break picks the higher raw
+  d.courses.push({ id: 'e', termId: 't2', name: 'E', mode: 'single', counts: true, done: true, posted: 10, categories: [], adjustments: [], rounding: { threshold: 5 } });
+  eq(G.termRecap(d, 't2').bestAll.map(function (x) { return x.name; }).join(','), 'B,E');
+  d.courses[2].categories[0].items[0].score = 9.7;
+  d.courses[1].posted = null; d.courses[1].mode = 'weighted'; d.courses[1].categories = [{ id: 'g', name: 'G', weight: 100, items: [{ id: 'j', name: 'j', status: 'graded', score: 9.6, adjustments: [] }] }];
+  d.courses[3].posted = null; d.courses[3].mode = 'weighted'; d.courses[3].categories = [{ id: 'g', name: 'G', weight: 100, items: [{ id: 'k', name: 'k', status: 'graded', score: 9.9, adjustments: [] }] }];
+  eq(G.termRecap(d, 't2').bestAll.map(function (x) { return x.name; }).join(','), 'E');
+  d.courses.pop(); d.courses[2].categories[0].items[0].score = 8.6;
+  d.courses[1].mode = 'single'; d.courses[1].posted = 10; d.courses[1].categories = []; eq(r.buckets[10], 1); eq(r.buckets[9], 1);
   d.courses[2].done = false;
   eq(G.termRecap(d, 't2'), null);
   eq(G.termRecap(d, 't1').before, null);
