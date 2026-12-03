@@ -96,13 +96,11 @@
     var prev = {}, k;
     for (k in memo) prev[k] = memo[k];
     var still = reducedMotion();
-    var rose = false;
     screen.querySelectorAll('[data-count]').forEach(function (el) {
       if (el.closest('.morph-clone')) return;
       var key = el.dataset.count, v = parseFloat(el.dataset.v), old = prev[key];
       memo[key] = v;
       if (old == null || Math.abs(old - v) < 1e-9 || still) return;
-      if ((key === 'cum' || key === 'proj') && v > old) rose = true;
       countTo(el, old, v);
     });
     // Gauge markers slide to their new spot; a goal that changes state gives a small pop.
@@ -125,7 +123,6 @@
       if (old == null || old === el.dataset.s || still) return;
       el.classList.add('is-changed');
     });
-    if (rose) twinkleMark(screen);
   }
 
   // Counts a number from one value to another. Every frame follows the display rules:
@@ -197,18 +194,17 @@
     for (id in a.per) if (!b.per[id]) changed.push({ was: a.per[id], now: null });
     if (!changed.length) return;
     var one = changed.length === 1 ? changed[0] : null;
-    var cells = '', starred = false;
+    var cells = '';
     if (one && one.now && isNum(one.now.fin)) {
       var wasFin = one.was && isNum(one.was.fin) ? one.was.fin : null;
       cells += impactCell(one.now.done ? 'Final' : 'Expected', wasFin, one.now.fin, String);
-      starred = wasFin !== null && one.now.fin > wasFin;
     }
     if (differs(a.official, b.official) && isNum(b.official)) cells += impactCell('Cumulative', a.official, b.official, G.fmtAvg);
     else if (isNum(b.projected)) cells += impactCell('Projected', a.projected, b.projected, G.fmtAvg);
     if (!cells) return;
     var title = label || (one ? (one.now || one.was).name : 'Updated');
     var box = $('impact');
-    box.innerHTML = '<div class="im-title"><span>' + esc(title) + '</span>' + (starred ? '<svg class="im-star" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0l1.85 6.15L16 8l-6.15 1.85L8 16l-1.85-6.15L0 8l6.15-1.85z"/></svg>' : '') + '</div><div class="im-cells">' + cells + '</div>';
+    box.innerHTML = '<div class="im-title"><span>' + esc(title) + '</span></div><div class="im-cells">' + cells + '</div>';
     hideToast();
     box.classList.remove('hidden', 'is-open');
     void box.offsetWidth;
@@ -264,21 +260,8 @@
   }
   function avgHTML(key, v) { return '<span' + countAttr(key, v) + '>' + G.fmtAvg(v) + '</span>'; }
 
-  // The mark draws itself when the app opens: the check first, then the star lands.
-  var bootAt = Date.now();
-  var MARK_PATHS = '<path class="bm-check" d="M9 26l8.5 8.5L33.5 18"/><path class="bm-star" d="M38.5 2l1.85 6.15L46.5 10l-6.15 1.85L38.5 18l-1.85-6.15L30.5 10l6.15-1.85z"/>';
-  function brandMarkHTML() {
-    var since = Date.now() - bootAt;
-    var intro = since < 1400 && !reducedMotion();
-    return '<svg class="brand-mark brand-draw' + (intro ? ' is-intro' : '') + '" viewBox="0 0 48 48" aria-hidden="true"' + (intro ? ' style="--since:' + since + 'ms"' : '') + '>' + MARK_PATHS + '</svg>';
-  }
-  function twinkleMark(screen) {
-    var mark = screen.querySelector('.topbar .brand-mark');
-    if (!mark) return;
-    mark.classList.remove('is-intro', 'is-twinkle');
-    void mark.getBoundingClientRect();
-    mark.classList.add('is-twinkle');
-  }
+  // The app's own icon, for the welcome screens and the About block in Settings.
+  var APP_ICON = '<img class="app-icon" src="icons/icon-192.png" alt="" width="60" height="60">';
   function chip(text, kind) { return '<span class="chip ' + (kind ? 'chip-' + kind : '') + '">' + esc(text) + '</span>'; }
 
   function segHTML(name, options, current) {
@@ -359,7 +342,8 @@
   }
 
   function topbarHTML(title, actions) {
-    return '<header class="topbar"><div class="brand"><h1>' + esc(title) + '</h1></div><div class="topbar-actions">' + (actions || '') + '</div></header>';
+    return '<header class="topbar topbar-sub topbar-root"><span></span><div class="topbar-title">' + esc(title) + '</div><div class="topbar-actions">' + (actions || '') + '</div></header>' +
+      '<div class="large-title"><h1>' + esc(title) + '</h1></div>';
   }
   function subbarHTML(backLabel, title, rightHTML) {
     return '<header class="topbar topbar-sub"><button class="back-btn" data-act="back" aria-label="Back to ' + esc(backLabel) + '"><svg><use href="#sym-back"/></svg><span>' + esc(backLabel) + '</span></button>' +
@@ -723,7 +707,26 @@
     var y = window.scrollY;
     var bar = topScreen().querySelector('.topbar');
     if (!bar) return;
-    bar.classList.toggle('is-compact', bar.classList.contains('topbar-sub') ? y > 56 : y > 8);
+    bar.classList.toggle('is-compact', bar.classList.contains('topbar-root') ? y > 38 : bar.classList.contains('topbar-sub') ? y > 56 : y > 8);
+    fitBack(bar);
+    if (!bar._fitLater) { bar._fitLater = true; requestAnimationFrame(function () { fitBack(bar); }); }
+  }
+  // Like iOS: the back button shows the previous screen's whole name if it fits beside the
+  // centered title, and just the arrow if it doesn't (never a name cut to "Semest...").
+  function fitBack(bar) {
+    var btn = bar.querySelector('.back-btn'), title = bar.querySelector('.topbar-title');
+    if (!btn || !title) return;
+    var label = btn.querySelector('span');
+    var key = bar.clientWidth + '|' + label.textContent + '|' + title.textContent;
+    if (bar._fitKey === key) return;
+    bar._fitKey = key;
+    btn.classList.remove('is-bare');
+    btn.style.maxWidth = 'none';
+    var b = bar.getBoundingClientRect(), r = btn.getBoundingClientRect();
+    var titleW = Math.min(title.scrollWidth, b.width * 0.38);
+    var room = b.left + b.width / 2 - titleW / 2 - 10 - r.left;
+    if (r.width > room) btn.classList.add('is-bare');
+    btn.style.maxWidth = Math.max(0, room) + 'px';
   }
   window.addEventListener('scroll', updateCompact, { passive: true });
 
@@ -867,7 +870,7 @@
   function renderOverview(el) {
     var s = G.summarize(data);
     var addBtn = '<button class="icon-btn icon-btn-primary" data-act="quick-add" aria-label="Add a course"><svg><use href="#sym-plus"/></svg></button>';
-    var h = '<header class="topbar"><div class="brand">' + brandMarkHTML() + '<h1>Ace Compass</h1></div>' + addBtn + '</header>';
+    var h = topbarHTML('Ace Compass', addBtn);
 
     if (!data.terms.length) {
       h += '<div class="card">' + emptyHTML('terms', 'Add your first term', 'Start with the semester you’re in now, or the first one you finished. Then add its courses.', 'Add a term', 'add-term') + '</div>';
@@ -2283,7 +2286,7 @@
       '<div class="settings-row" style="cursor:default"><span class="row-main"><b>Storage</b><small id="persistStatus">Checking…</small></span></div>' +
       '</section>';
     h += '<div class="danger-zone"><button class="text-btn text-btn-danger" data-act="erase-all">Erase all data</button></div>';
-    h += '<div class="about"><svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">' + MARK_PATHS + '</svg><p><b>Ace Compass</b> keeps your grades on this iPhone only. No account, no cloud.</p>' +
+    h += '<div class="about">' + APP_ICON + '<p><b>Ace Compass</b> keeps your grades on this iPhone only. No account, no cloud.</p>' +
       '<p class="about-version">Version ' + APP_VERSION + ' · data format ' + S.SCHEMA_VERSION + '</p></div>';
     el.innerHTML = h;
     S.persistenceStatus().then(function (p) {
@@ -2308,12 +2311,39 @@
     bd.className = 'sheet-backdrop';
     bd.innerHTML = '<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-handle"></div>' + html + '</div>';
     bd._acts = {}; bd._segs = {}; bd._sws = {};
+    sheetNav(bd.firstChild);
     document.body.appendChild(bd);
     bd.addEventListener('click', function (e) { if (e.target === bd) closeSheet(bd); });
     void bd.offsetWidth;
     bd.classList.add('is-open');
     if (setup) setup(bd);
+    if (!bd._acts.cancel) bd._acts.cancel = function () { closeSheet(bd); };
     return bd;
+  }
+  // A sheet you fill in looks like an iPhone form sheet: Cancel on the left, the title in the
+  // middle, the main action on the right. Questions (Delete this? Cancel / Delete) keep their
+  // two buttons at the bottom, like an iPhone action sheet.
+  function sheetNav(sheet) {
+    var h2 = sheet.querySelector(':scope > h2');
+    var acts = sheet.querySelector(':scope > .sheet-actions');
+    var main = acts && acts.querySelector('.btn-primary');
+    if (!h2 || !main || !sheet.querySelector('input, select, textarea, .seg, .switch')) return;
+    var cancel = acts.querySelector('[data-act="cancel"]');
+    if (!cancel && acts.querySelectorAll('.btn').length > 1) {
+      cancel = document.createElement('button');
+      cancel.setAttribute('data-act', 'cancel');
+      cancel.textContent = 'Cancel';
+    }
+    var nav = document.createElement('div');
+    nav.className = 'sheet-nav';
+    if (cancel) cancel.className = 'sheet-nav-btn';
+    main.className = 'sheet-nav-btn is-main';
+    nav.appendChild(cancel || document.createElement('span'));
+    nav.appendChild(h2);
+    nav.appendChild(main);
+    sheet.querySelector('.sheet-handle').replaceWith(nav);
+    sheet.classList.add('has-nav');
+    if (acts.querySelector('.btn')) acts.classList.add('sheet-extra'); else acts.remove();
   }
   function closeSheet(bd) {
     if (!bd || bd._closing) return;
@@ -2495,7 +2525,7 @@
         q(bd, '#weightedFields').classList.toggle('hidden', mode !== 'weighted');
         q(bd, '#singleFields').classList.toggle('hidden', mode !== 'single');
         if (q(bd, '#finishedFields')) q(bd, '#finishedFields').classList.toggle('hidden', !finished);
-        if (q(bd, '#cAnother')) { q(bd, '#cAnother').classList.toggle('hidden', !finished); q(bd, '#cCancel').classList.toggle('hidden', finished); }
+        if (q(bd, '#cAnother')) q(bd, '#cAnother').classList.toggle('hidden', !finished);
         q(bd, '#ruleHint').textContent = threshold === 6 ? '8.6 becomes 9, and 8.5 stays 8.' : '8.5 becomes 9, and 9.49 stays 9.';
         if (q(bd, '#cMoreNote')) q(bd, '#cMoreNote').textContent = ruleText(threshold);
         finalHint();
@@ -3416,13 +3446,13 @@
     var h = '<div class="setup-inner">';
     if (s.step === -1) {
       // Shown in both languages, before anything else.
-      h += '<div class="setup-mark"><svg class="brand-draw is-intro" viewBox="0 0 48 48" aria-hidden="true">' + MARK_PATHS + '</svg></div>' +
+      h += '<div class="setup-mark">' + APP_ICON + '</div>' +
         '<div translate="no"><h2>Choose your language<span class="setup-alt">Elige tu idioma</span></h2>' +
         '<button class="choice" data-act="setup-lang" data-val="en"><b>English</b></button>' +
         '<button class="choice" data-act="setup-lang" data-val="es"><b>Español</b></button>' +
         '<p class="setup-small">You can change it later in Settings.<br>Puedes cambiarlo después en Ajustes.</p></div>';
     } else if (s.step === 0) {
-      h += '<div class="setup-mark"><svg class="brand-draw is-intro" viewBox="0 0 48 48" aria-hidden="true">' + MARK_PATHS + '</svg></div>' +
+      h += '<div class="setup-mark">' + APP_ICON + '</div>' +
         '<h2>Every grade,<br>one clear average.</h2>' +
         '<p class="setup-lede">Ace Compass predicts your final grades, tells you what you need on what’s left, and tracks your cumulative average across your whole degree.</p>' +
         '<div class="setup-foot"><button class="btn btn-primary btn-lg btn-block" data-act="setup-next">Start from scratch</button>' +
