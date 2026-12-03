@@ -333,6 +333,10 @@
     if (c.rounding.unconfirmed) out.push(chip('Rule unconfirmed', 'warn'));
     if (!c.counts) out.push(chip('Not counted'));
     if (G.atRisk(c, r, data.settings.passingGrade)) out.push(chip('At risk', 'risk'));
+    var ab = !isFinal(c) && G.absenceStatus(c.absences);
+    if (ab && ab.level === 'close') out.push(chip('1 absence left', 'warn'));
+    else if (ab && ab.level === 'limit') out.push(chip('No absences left', 'risk'));
+    else if (ab && ab.level === 'over') out.push(chip('Over the absence limit', 'risk'));
     return out.join('');
   }
 
@@ -1526,7 +1530,9 @@
     var avg = G.termAverage(data, t.id);
     var h = subbarHTML(backLabel, termLabel(t), '<button class="text-btn" data-act="edit-term" data-id="' + t.id + '">Edit</button>');
     h += '<div class="page-head"><h2>' + esc(termLabel(t)) + '</h2><p class="page-sub">' + esc([t.dates, t.kind === 'summer' ? 'Summer term' : ''].filter(Boolean).join(' · ') || ' ') + '</p></div>';
-    if (avg.average != null) {
+    var recap = G.termRecap(data, t.id);
+    if (recap) h += recapHTML(t, recap);
+    else if (avg.average != null) {
       h += '<div class="big-grade"><div class="big-label">' + (avg.official ? 'Term average' : 'Projected term average') + '</div>' +
         '<div class="pair pair-lg"><span class="raw"' + countAttr('tavg', avg.average) + '>' + G.fmtAvg(avg.average) + '</span></div></div>';
     }
@@ -1545,6 +1551,101 @@
     }
     el.innerHTML = h;
     el.querySelectorAll('[data-act="add-course"]').forEach(function (b) { b.dataset.term = t.id; });
+  }
+
+  // ---------- end-of-term recap ----------
+  function recapHTML(t, rc) {
+    var lines = '';
+    lines += '<div class="rc-line"><span>Cumulative</span><b class="num">' + (isNum(rc.before) ? '<span class="rc-was">' + G.fmtAvg(rc.before) + '</span>' + ARROW : '') + G.fmtAvg(rc.after) + '</b></div>';
+    lines += '<div class="rc-line"><span>Best class</span><b><span translate="no">' + esc(rc.best.name) + '</span> · ' + rc.best.final + '</b></div>';
+    if (rc.roundedUp) lines += '<div class="rc-line"><span>Rounded up</span><b>' + plural(rc.roundedUp, 'final') + '</b></div>';
+    var max = Math.max.apply(null, [10, 9, 8, 7, 6].map(function (k) { return rc.buckets[k]; }));
+    var bars = [10, 9, 8, 7, 6].map(function (k) {
+      var n = rc.buckets[k];
+      return '<div class="rc-col"><span class="rc-n">' + (n || '') + '</span><span class="rc-bar" style="height:' + (n ? Math.max(8, n / max * 100) : 0) + '%"></span><span class="rc-k">' + (k === 6 ? '≤6' : k) + '</span></div>';
+    }).join('');
+    return '<section class="recap-card"><div class="rc-head"><span class="rc-kicker">' + (t.kind === 'summer' ? 'Summer recap' : 'Semester recap') + '</span>' +
+      '<button class="rc-save" data-act="recap-image" data-id="' + t.id + '">' + icon('share') + 'Save image</button></div>' +
+      '<div class="rc-avg"><span class="num">' + G.fmtAvg(rc.average) + '</span><small>Term average · ' + plural(rc.count, 'course') + '</small></div>' +
+      '<div class="rc-lines">' + lines + '</div><div class="rc-bars">' + bars + '</div></section>';
+  }
+
+  // The recap as a picture to keep or send: drawn on a canvas in the hero colors.
+  function recapImage(t) {
+    var rc = G.termRecap(data, t.id);
+    if (!rc) return;
+    var W = 1080, H = 1350, c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    var g = c.getContext('2d');
+    var T = function (x) { return I.tr(x); };
+    var font = function (w, px) { return w + ' ' + px + 'px -apple-system, "SF Pro Display", system-ui, "Helvetica Neue", Arial, sans-serif'; };
+    var bg = g.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#E4093D'); bg.addColorStop(1, '#8E0024');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    // soft glow
+    var glow = g.createRadialGradient(W * 0.85, H * 0.1, 0, W * 0.85, H * 0.1, W * 0.7);
+    glow.addColorStop(0, 'rgba(255,255,255,0.18)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    // brand: the check and star mark + name
+    g.save(); g.translate(84, 84); g.scale(2.2, 2.2);
+    g.strokeStyle = '#fff'; g.lineWidth = 4.5; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.stroke(new Path2D('M9 26l8.5 8.5L33.5 18'));
+    g.fillStyle = '#fff'; g.fill(new Path2D('M38.5 2l1.85 6.15L46.5 10l-6.15 1.85L38.5 18l-1.85-6.15L30.5 10l6.15-1.85z'));
+    g.restore();
+    g.fillStyle = '#fff'; g.font = font('800', 58); g.textBaseline = 'alphabetic';
+    g.fillText('Ace It', 210, 172);
+    // title + big average
+    g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('700', 40);
+    g.fillText(T(t.kind === 'summer' ? 'Summer recap' : 'Semester recap').toUpperCase() + ' · ' + T(termLabel(t)).toUpperCase(), 90, 330);
+    g.fillStyle = '#fff'; g.font = font('800', 250);
+    g.fillText(G.fmtAvg(rc.average), 78, 560);
+    g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('600', 40);
+    g.fillText(T('Term average · ' + plural(rc.count, 'course')), 90, 630);
+    // lines
+    var rows = [[T('Cumulative'), (isNum(rc.before) ? G.fmtAvg(rc.before) + '  →  ' : '') + G.fmtAvg(rc.after)],
+      [T('Best class'), rc.best.name + ' · ' + rc.best.final]];
+    if (rc.roundedUp) rows.push([T('Rounded up'), T(plural(rc.roundedUp, 'final'))]);
+    var y0 = 735;
+    rows.forEach(function (row, i) {
+      var y = y0 + i * 92;
+      g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(90, y - 62, W - 180, 2);
+      g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('600', 38); g.textAlign = 'left'; g.fillText(row[0], 90, y);
+      g.fillStyle = '#fff'; g.font = font('700', 40); g.textAlign = 'right';
+      var v = row[1];
+      while (g.measureText(v).width > 560 && v.length > 4) v = v.slice(0, -2) + '…';
+      g.fillText(v, W - 90, y);
+      g.textAlign = 'left';
+    });
+    // bars
+    var keys = [10, 9, 8, 7, 6], max = Math.max.apply(null, keys.map(function (k) { return rc.buckets[k]; })) || 1;
+    var base = H - 130, top = y0 + rows.length * 92 + 10, slot = (W - 180) / 5, bw = 92;
+    keys.forEach(function (k, i) {
+      var n = rc.buckets[k], cx = 90 + slot * i + slot / 2;
+      var hgt = n ? Math.max(18, n / max * (base - top - 70)) : 0;
+      g.fillStyle = n ? '#fff' : 'rgba(255,255,255,0.25)';
+      if (n) { g.beginPath(); if (g.roundRect) g.roundRect(cx - bw / 2, base - hgt, bw, hgt, [14, 14, 0, 0]); else g.rect(cx - bw / 2, base - hgt, bw, hgt); g.fill(); }
+      g.textAlign = 'center';
+      if (n) { g.fillStyle = '#fff'; g.font = font('800', 44); g.fillText(String(n), cx, base - hgt - 18); }
+      g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('700', 38); g.fillText(k === 6 ? '≤6' : String(k), cx, base + 52);
+      g.textAlign = 'left';
+    });
+    g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(90, base, W - 180, 3);
+    c.toBlob(function (blob) {
+      if (!blob) { showToast('Couldn’t make the image.'); return; }
+      var name = 'ace-it-' + termLabel(t).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-recap.png';
+      var file = null;
+      try { file = new File([blob], name, { type: 'image/png' }); } catch (e) {}
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file] }).catch(function () {});
+        return;
+      }
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      showToast('Image saved.');
+    }, 'image/png');
   }
 
   // ================================================================
@@ -1566,6 +1667,7 @@
       (G.hasAltGrading(c) ? chip('Grading unconfirmed', 'warn') : '') +
       (r.estimate ? chip('Estimate', 'warn') : '') + (isFinal(c) ? chip('Final', 'good') : '') + (!c.counts ? chip('Not counted in average') : '') + '</div>';
     h += noteHTML(c);
+    h += absencesHTML(c);
 
     if (G.atRisk(c, r, passing)) {
       h += '<div class="alert alert-risk">' + icon('alert') + '<div><b>At risk.</b> ' + (isNum(r.expectedFinal) && r.expectedFinal < passing ? 'The expected final is below' : 'Your grade so far is below') + ' the passing grade of ' + G.fmtNum(passing) + '.</div></div>';
@@ -1594,11 +1696,91 @@
       '<div class="toggle-row"><span class="row-main">Finished</span>' + switchHTML('course-done', c.done) + '</div>' +
       '<button class="settings-row" data-act="edit-posted"><span class="row-main"><b>Official final grade</b><small>' + (isNum(c.posted) ? 'Posted: ' + G.fmtNum(c.posted, 4) + ' (overrides the calculation)' : 'Optional. Enter it once the school posts it.') + '</small></span>' + icon('chev', 'row-chev') + '</button>' +
       (c.adjustments.length ? '' : '<button class="settings-row" data-act="edit-adjustments"><span class="row-main"><b>Add a course adjustment</b><small>Points added to or taken off the whole course</small></span>' + icon('chev', 'row-chev') + '</button>') +
+      '<button class="settings-row" data-act="edit-absences"><span class="row-main"><b>Absences</b><small>' + absencesSub(c) + '</small></span>' + icon('chev', 'row-chev') + '</button>' +
       altRowHTML(c) +
       '</section>';
     h += '<div class="danger-zone"><button class="text-btn text-btn-danger" data-act="delete-course">Delete course</button></div>';
     el.innerHTML = h;
     el.dataset.id = c.id;
+  }
+
+  // ---------- absences ----------
+  function absencesSub(c) {
+    var a = c.absences;
+    if (!a) return 'Track how many classes you miss';
+    return isNum(a.limit) ? a.count + ' of ' + a.limit + ' used' : (a.count === 1 ? '1 so far' : a.count + ' so far');
+  }
+  function absencesHTML(c) {
+    var s = G.absenceStatus(c.absences);
+    if (!s) return '';
+    var note = '';
+    if (isNum(s.limit)) note = s.level === 'over' ? 'Over the limit by ' + (-s.left) : s.level === 'limit' ? 'No absences left' : s.left === 1 ? '1 absence left' : s.left + ' left';
+    var segs = '';
+    var n = isNum(s.limit) ? Math.max(s.limit, s.count) : 0;
+    if (n > 0 && n <= 40) {
+      for (var i = 0; i < n; i++) segs += '<i class="' + (i < s.count ? (i >= s.limit ? 'is-over' : 'is-used') : '') + '"></i>';
+    }
+    return '<section class="card abs-card is-' + s.level + '"><div class="abs-top">' +
+      '<button class="abs-info" data-act="edit-absences"><span class="abs-label">Absences</span>' +
+      '<span class="abs-count"><b class="num">' + s.count + '</b>' + (isNum(s.limit) ? '<span class="abs-of">of ' + s.limit + '</span>' : '') + '</span>' +
+      (note ? '<small class="abs-note">' + note + '</small>' : '') + '</button>' +
+      '<div class="abs-btns"><button class="abs-btn" data-act="abs-minus" aria-label="One absence less"' + (s.count ? '' : ' disabled') + '><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>' +
+      '<button class="abs-btn abs-plus" data-act="abs-plus" aria-label="Add an absence"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button></div></div>' +
+      (segs ? '<div class="abs-bar" aria-hidden="true">' + segs + '</div>' : '') + '</section>';
+  }
+  function absencesSheet(c) {
+    var a = c.absences;
+    var html = '<h2>Absences</h2>' +
+      '<p class="sheet-text">Many schools ask for 80% attendance: with 30 classes, you can miss 6.</p>' +
+      '<div class="field"><label for="abLimit">Absences allowed <span class="opt">optional</span></label><input type="text" id="abLimit" inputmode="numeric" autocomplete="off" placeholder="6" value="' + (a && isNum(a.limit) ? a.limit : '') + '"><p class="field-hint">Leave it empty to just count them.</p></div>' +
+      '<div class="field"><label for="abCount">Absences so far</label><input type="text" id="abCount" inputmode="numeric" autocomplete="off" value="' + (a ? a.count : 0) + '"></div>' +
+      '<div class="field-error" data-main></div>' +
+      '<div class="sheet-actions"><button class="btn" data-act="cancel">Cancel</button><button class="btn btn-primary" data-act="save">Save</button></div>' +
+      (a ? '<div class="danger-zone"><button class="text-btn text-btn-danger" data-act="stop">Stop counting absences</button></div>' : '');
+    openSheet(html, function (bd) {
+      bd._acts.cancel = function () { closeSheet(bd); };
+      bd._acts.save = function () {
+        var lim = num(val(bd, '#abLimit')), cnt = num(val(bd, '#abCount'));
+        if (cnt === null) cnt = 0;
+        if (lim !== null && (isNaN(lim) || lim < 0 || lim > 999 || Math.round(lim) !== lim)) { setErr(bd, 'Absences allowed is a whole number, like 6. Or leave it empty.'); return; }
+        if (isNaN(cnt) || cnt < 0 || cnt > 999 || Math.round(cnt) !== cnt) { setErr(bd, 'Absences so far is a whole number, like 2.'); return; }
+        c.absences = { limit: lim, count: cnt };
+        closeSheet(bd);
+        commit();
+      };
+      bd._acts.stop = function () {
+        var was = c.absences;
+        c.absences = null;
+        closeSheet(bd);
+        commit();
+        showToast('Absences removed', { action: 'Undo', onAction: function () { c.absences = was; commit(); } });
+      };
+    });
+  }
+
+  // ---------- grade trend ----------
+  function trendHTML(c) {
+    var tr = G.gradeTrend(c);
+    if (!tr) return '';
+    var pts = tr.points, W = 340, H = 92, L = 10, R = 44, T = 14, B = 12;
+    var lo = Math.max(0, Math.floor(Math.min.apply(null, pts.map(function (p) { return p.score; })) - 0.5)), hi = 10;
+    var x = function (i) { return L + i * (W - L - R) / (pts.length - 1); };
+    var y = function (v) { return T + (hi - v) / (hi - lo) * (H - T - B); };
+    var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(p.score).toFixed(1); }).join(' ');
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Your grades in this course, oldest to newest">' +
+      '<line class="c-goal" x1="' + L + '" x2="' + (W - R + 6) + '" y1="' + y(10) + '" y2="' + y(10) + '" vector-effect="non-scaling-stroke"/>' +
+      '<text class="c-goal-label" x="' + (W - R + 11) + '" y="' + (y(10) + 3.5) + '">10</text>' +
+      (lo > 0 ? '<text class="c-goal-label" x="' + (W - R + 11) + '" y="' + (y(lo) + 3.5) + '">' + lo + '</text>' : '') +
+      '<path class="c-line tr-line" d="' + d + '" vector-effect="non-scaling-stroke"/>';
+    pts.forEach(function (p, i) {
+      var last = i === pts.length - 1;
+      svg += '<circle class="c-dot' + (last ? '' : ' tr-dot') + '" cx="' + x(i) + '" cy="' + y(p.score) + '" r="' + (last ? 5 : 3.5) + '" vector-effect="non-scaling-stroke"/>';
+      svg += '<circle class="c-hit" cx="' + x(i) + '" cy="' + y(p.score) + '" r="14" data-tip="' + esc(p.name + ': ' + G.fmtNum(p.score, 2)) + '"/>';
+    });
+    svg += '</svg>';
+    var label = tr.dir === 'up' ? chip('Going up', 'good') : tr.dir === 'down' ? chip('Slipping', 'warn') : chip('Steady', 'line');
+    return '<section class="card trend-card"><div class="card-head"><h3>Trend</h3>' + label + '</div><div class="chart">' + svg + '</div>' +
+      '<p class="trend-note">' + plural(pts.length, 'grade') + ', oldest to newest</p></section>';
   }
 
   // "Not sure of the weights?": rarely needed, so it waits under More options until it's set up.
@@ -1913,7 +2095,7 @@
     }
 
     var forecast = h;
-    h = '';
+    h = trendHTML(c);
 
     // Categories and items
     r.categoryStats.forEach(function (cs) {
@@ -3379,6 +3561,16 @@
     'edit-categories': function () { var c = currentCourse(); if (c) categoriesSheet(c); },
     'edit-note': function () { var c = currentCourse(); if (c) noteSheet(c); },
     'course-more': function (el) { toggleMore(el, el.nextElementSibling); },
+    'edit-absences': function () { var c = currentCourse(); if (c) absencesSheet(c); },
+    'abs-plus': function () {
+      var c = currentCourse(); if (!c || !c.absences) return;
+      c.absences.count++;
+      commit();
+      var a = c.absences;
+      showToast('Absence added · ' + (isNum(a.limit) ? a.count + ' of ' + a.limit : a.count + ' so far'), { action: 'Undo', onAction: function () { if (a.count > 0) a.count--; commit(); } });
+    },
+    'abs-minus': function () { var c = currentCourse(); if (!c || !c.absences || !c.absences.count) return; c.absences.count--; commit(); },
+    'recap-image': function (el) { var t = termById(el.dataset.id); if (t) recapImage(t); },
     'edit-alt': function () { var c = currentCourse(); if (c) altSheet(c); },
     'add-item': function (el) { var c = currentCourse(); if (c) itemSheet(c, null, el.dataset.cat); },
     'edit-item': function (el) { var c = currentCourse(); if (c) itemSheet(c, el.dataset.id); },

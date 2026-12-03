@@ -326,13 +326,55 @@ test('v1 alternative split becomes an alternative grading; notes are kept', func
 });
 test('quick reminders: v2 data gets an empty list; bad ones are dropped, gone courses unlinked', function () {
   var d = Store.migrate({ schemaVersion: 2, terms: [{ id: 't1' }], courses: [{ id: 'c1', termId: 't1', name: 'X', mode: 'weighted', categories: [] }] });
-  eq(d.schemaVersion, 3); eq(d.reminders.length, 0);
+  eq(d.schemaVersion, Store.SCHEMA_VERSION); eq(d.reminders.length, 0);
   var e = Store.migrate({ schemaVersion: 3, terms: [{ id: 't1' }], courses: [{ id: 'c1', termId: 't1', name: 'X', mode: 'weighted', categories: [] }],
     reminders: [{ id: 'r1', text: '  Buy lab coat ', date: '2026-12-05', courseId: 'c1' }, { id: 'r2', text: 'Essay', date: 'soon', courseId: 'gone' }, { id: 'r3', text: '   ' }, null] });
   eq(e.reminders.length, 2);
   eq(e.reminders[0].text, 'Buy lab coat'); eq(e.reminders[0].date, '2026-12-05'); eq(e.reminders[0].courseId, 'c1');
   eq(e.reminders[1].date, null); eq(e.reminders[1].courseId, null);
   eq(Store.freshData().reminders.length, 0);
+});
+test('grade trend: needs 3 grades, follows dates then entry order, reads the direction', function () {
+  function it(id, score, date) { return { id: id, name: id, status: 'graded', score: score, points: null, max: null, date: date || null, weight: null, adjustments: [] }; }
+  var c = { categories: [{ id: 'a', items: [it('i_seed3', 9), it('i_seed1', 7)] }, { id: 'b', items: [{ id: 'p', name: 'p', status: 'pending', adjustments: [] }] }] };
+  eq(G.gradeTrend(c), null);
+  c.categories[1].items.push(it('i_seed2', 8));
+  var t = G.gradeTrend(c);
+  eq(t.points.map(function (p) { return p.id; }).join(','), 'i_seed1,i_seed2,i_seed3');
+  eq(t.dir, 'up');
+  // a dated item sorts by its date; new ids carry the time they were made
+  var later = 'i_' + (Date.parse('2026-12-01T00:00:00Z')).toString(36) + 'abcde';
+  c.categories[0].items.push(it(later, 6), it('x', 5, '2026-11-15'));
+  t = G.gradeTrend(c);
+  eq(t.points.map(function (p) { return p.id; }).slice(-2).join(','), 'x,' + later);
+  eq(t.dir, 'down');
+  near(G.gradeTrend({ categories: [{ items: [it('a1', 9), it('a2', 9.1), it('a3', 9)] }] }).change, -0.05);
+  eq(G.gradeTrend({ categories: [{ items: [it('a1', 9), it('a2', 9.1), it('a3', 9)] }] }).dir, 'flat');
+});
+test('absence status levels', function () {
+  eq(G.absenceStatus(null), null);
+  eq(G.absenceStatus({ limit: null, count: 4 }).left, null);
+  eq(G.absenceStatus({ limit: 6, count: 3 }).level, 'ok');
+  eq(G.absenceStatus({ limit: 6, count: 5 }).level, 'close');
+  eq(G.absenceStatus({ limit: 6, count: 6 }).level, 'limit');
+  eq(G.absenceStatus({ limit: 6, count: 7 }).level, 'over');
+  var d = Store.migrate({ schemaVersion: 3, terms: [{ id: 't1' }], courses: [
+    { id: 'c1', termId: 't1', name: 'X', mode: 'weighted', categories: [], absences: { limit: 6.4, count: -2 } },
+    { id: 'c2', termId: 't1', name: 'Y', mode: 'weighted', categories: [] }] });
+  eq(d.schemaVersion, 4); eq(d.courses[0].absences.limit, 6); eq(d.courses[0].absences.count, 0); eq(d.courses[1].absences, null);
+});
+test('term recap: only for a finished term; cumulative before and after, best, rounded up', function () {
+  var d = { settings: {}, terms: [{ id: 't1', order: 1 }, { id: 't2', order: 2 }], courses: [
+    { id: 'a', termId: 't1', name: 'A', mode: 'single', counts: true, done: true, posted: 8, categories: [], adjustments: [], rounding: { threshold: 5 } },
+    { id: 'b', termId: 't2', name: 'B', mode: 'single', counts: true, done: true, posted: 10, categories: [], adjustments: [], rounding: { threshold: 5 } },
+    { id: 'c', termId: 't2', name: 'C', mode: 'weighted', counts: true, done: true, posted: null, rounding: { threshold: 5 }, adjustments: [],
+      categories: [{ id: 'g', name: 'G', weight: 100, items: [{ id: 'i', name: 'i', status: 'graded', score: 8.6, adjustments: [] }] }] }] };
+  var r = G.termRecap(d, 't2');
+  eq(r.count, 2); eq(r.average, 9.5); eq(r.before, 8); near(r.after, 9);
+  eq(r.best.name, 'B'); eq(r.roundedUp, 1); eq(r.buckets[10], 1); eq(r.buckets[9], 1);
+  d.courses[2].done = false;
+  eq(G.termRecap(d, 't2'), null);
+  eq(G.termRecap(d, 't1').before, null);
 });
 test('unversioned data migrates to the current schema', function () {
   var d = Store.migrate({ terms: [{ id: 't1', label: 'S1' }], courses: [{ id: 'c1', termId: 't1', name: 'X', mode: 'single', posted: 9 }] });

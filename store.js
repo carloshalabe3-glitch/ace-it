@@ -9,7 +9,7 @@
 
   var DATA_KEY = 'aceit.data';
   var PREFIX = 'aceit.';
-  var SCHEMA_VERSION = 3;
+  var SCHEMA_VERSION = 4;
   var APP_ID = 'ace-it';
 
   // localStorage in the browser; an in-memory stand-in in Node or if storage is blocked.
@@ -93,7 +93,9 @@
     function v2to3(d) {
       if (!Array.isArray(d.reminders)) d.reminders = [];
       return d;
-    }
+    },
+    // Absences per course ({ limit, count }); nothing to convert, courses start untracked.
+    function v3to4(d) { return d; }
   ];
 
   function migrate(raw) {
@@ -157,6 +159,14 @@
     return { categories: cats, place: place };
   }
 
+  // Classes missed, and how many are allowed (null = just counting).
+  function normAbsences(a) {
+    if (!a || typeof a !== 'object') return null;
+    var count = isNum(a.count) && a.count > 0 ? Math.min(999, Math.round(a.count)) : 0;
+    var limit = isNum(a.limit) && a.limit >= 0 ? Math.min(999, Math.round(a.limit)) : null;
+    return { limit: limit, count: count };
+  }
+
   function normCourse(c, termIds, defaultThreshold) {
     var mode = c.mode === 'single' ? 'single' : 'weighted';
     var cats = (Array.isArray(c.categories) ? c.categories : []).filter(Boolean).map(normCategory);
@@ -178,6 +188,7 @@
       categories: cats,
       altGrading: mode === 'weighted' ? alt : null,
       note: note,
+      absences: normAbsences(c.absences),
       expectedPending: numOrNull(c.expectedPending),
       single: { expected: numOrNull(s.expected), low: numOrNull(s.low), high: numOrNull(s.high) },
       adjustments: normAdjustments(c.adjustments),

@@ -451,6 +451,90 @@
     return { average: sum(finals) / finals.length, count: finals.length, official: official };
   }
 
+  // ---------- grade trend in one course ----------
+  // Graded items in the order they happened: by date when there is one, otherwise by when
+  // the item was added (ids carry the time they were made; older ids carry a number).
+  function itemOrderKey(item, index) {
+    if (item.date && /^\d{4}-\d{2}-\d{2}$/.test(item.date)) return Date.parse(item.date + 'T12:00:00Z');
+    var m = /_([0-9a-z]+)$/.exec(String(item.id || ''));
+    if (m && m[1].length > 5) {
+      var t = parseInt(m[1].slice(0, -5), 36);
+      if (t > 1.5e12 && t < 4.2e12) return t;
+    }
+    var n = /(\d+)$/.exec(String(item.id || ''));
+    return n ? +n[1] : index;
+  }
+  // { points: [{ id, name, score }], dir: 'up' | 'down' | 'flat', change } once there are 3 grades.
+  function gradeTrend(course) {
+    var list = [], i = 0;
+    ((course && course.categories) || []).forEach(function (g) {
+      g.items.forEach(function (it) {
+        var sc = itemScore(it, false);
+        if (isNum(sc)) list.push({ id: it.id, name: it.name, score: sc, key: itemOrderKey(it, i) });
+        i++;
+      });
+    });
+    if (list.length < 3) return null;
+    list.sort(function (a, b) { return a.key - b.key; });
+    var k = Math.min(3, Math.floor(list.length / 2));
+    var recent = list.slice(-k), earlier = list.slice(0, list.length - k);
+    var avg = function (l) { return sum(l.map(function (p) { return p.score; })) / l.length; };
+    var change = avg(recent) - avg(earlier);
+    return {
+      points: list.map(function (p) { return { id: p.id, name: p.name, score: p.score }; }),
+      dir: change >= 0.3 ? 'up' : change <= -0.3 ? 'down' : 'flat',
+      change: change
+    };
+  }
+
+  // ---------- absences ----------
+  // left: how many more you can miss; level: 'ok' | 'close' (1 left) | 'limit' (none left) | 'over'.
+  function absenceStatus(a) {
+    if (!a) return null;
+    if (!isNum(a.limit)) return { count: a.count, limit: null, left: null, level: 'ok' };
+    var left = a.limit - a.count;
+    return { count: a.count, limit: a.limit, left: left, level: left < 0 ? 'over' : left === 0 ? 'limit' : left === 1 ? 'close' : 'ok' };
+  }
+
+  // ---------- end of a term ----------
+  // Only once every course in the term is final. Cumulative before/after use official finals.
+  function termRecap(data, termId) {
+    var assumed = defaultAssumed(data.settings);
+    var terms = (data.terms || []).slice().sort(function (a, b) { return a.order - b.order; });
+    var term = terms.filter(function (t) { return t.id === termId; })[0];
+    if (!term) return null;
+    var mine = (data.courses || []).filter(function (c) { return c.termId === termId; });
+    if (!mine.length || mine.some(function (c) { return !(c.done || isNum(c.posted)); })) return null;
+    var rows = [];
+    mine.forEach(function (c) {
+      if (!countsToward(c)) return;
+      var r = computeCourse(c, { assumed: assumed });
+      if (isNum(r.final)) rows.push({ id: c.id, name: c.name, final: r.final, raw: r.raw });
+    });
+    if (!rows.length) return null;
+    var before = { sum: 0, n: 0 };
+    (data.courses || []).forEach(function (c) {
+      if (!countsToward(c) || !(c.done || isNum(c.posted))) return;
+      var t = terms.filter(function (x) { return x.id === c.termId; })[0];
+      if (!t || t.order >= term.order) return;
+      var f = computeCourse(c, { assumed: assumed }).final;
+      if (isNum(f)) { before.sum += f; before.n++; }
+    });
+    var termSum = sum(rows.map(function (x) { return x.final; }));
+    var best = rows.slice().sort(function (a, b) { return b.final - a.final || (isNum(b.raw) ? b.raw : 0) - (isNum(a.raw) ? a.raw : 0); })[0];
+    var buckets = { 10: 0, 9: 0, 8: 0, 7: 0, 6: 0 };
+    rows.forEach(function (x) { buckets[x.final >= 10 ? 10 : x.final <= 6 ? 6 : x.final]++; });
+    return {
+      average: termSum / rows.length,
+      count: rows.length,
+      before: before.n ? before.sum / before.n : null,
+      after: (before.sum + termSum) / (before.n + rows.length),
+      best: best,
+      roundedUp: rows.filter(function (x) { return isNum(x.raw) && x.final > x.raw + EPS; }).length,
+      buckets: buckets
+    };
+  }
+
   // Cumulative average = sum of rounded finals / number of counted courses. Never rounded.
   function summarize(data) {
     var settings = (data && data.settings) || {};
@@ -558,6 +642,9 @@
     defaultAssumed: defaultAssumed,
     termAverage: termAverage,
     summarize: summarize,
+    gradeTrend: gradeTrend,
+    absenceStatus: absenceStatus,
+    termRecap: termRecap,
     atRisk: atRisk
   };
 });
