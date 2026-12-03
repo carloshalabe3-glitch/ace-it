@@ -1,0 +1,36 @@
+/* Privacy policy and support pages (privacy.html, support.html). Same colors as the app. */
+:root {
+  color-scheme: light dark;
+  --accent: #D50032;
+  --bg: #FFFFFF;
+  --ink: #1A1414;
+  --ink-soft: #6F6566;
+  --line: #EEE7E7;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --accent: #F0405F; --bg: #141011; --ink: #F5EFEF; --ink-soft: #B4A9AA; --line: #2E2627; }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+main { max-width: 680px; margin: 0 auto; padding: 28px 22px 64px; }
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+header img { border-radius: 13px; }
+.lang a { color: var(--ink-soft); text-decoration: none; font-weight: 600; }
+.lang a.on { color: var(--accent); }
+h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; margin: 20px 0 4px; }
+h2 { font-size: 20px; margin: 30px 0 6px; }
+h3 { font-size: 17px; margin: 20px 0 2px; }
+p, ul { margin: 6px 0; }
+ul { padding-left: 22px; }
+li { margin: 6px 0; }
+.meta { color: var(--ink-soft); font-size: 15px; margin-bottom: 18px; }
+.lead { font-size: 19px; padding: 14px 16px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 9%, transparent); }
+a { color: var(--accent); }
+section + section { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 8px; }
+.one section + section { border: 0; margin: 0; padding: 0; }
