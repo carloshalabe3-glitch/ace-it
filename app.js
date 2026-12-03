@@ -1594,13 +1594,22 @@
       '<div class="toggle-row"><span class="row-main">Finished</span>' + switchHTML('course-done', c.done) + '</div>' +
       '<button class="settings-row" data-act="edit-posted"><span class="row-main"><b>Official final grade</b><small>' + (isNum(c.posted) ? 'Posted: ' + G.fmtNum(c.posted, 4) + ' (overrides the calculation)' : 'Optional. Enter it once the school posts it.') + '</small></span>' + icon('chev', 'row-chev') + '</button>' +
       (c.adjustments.length ? '' : '<button class="settings-row" data-act="edit-adjustments"><span class="row-main"><b>Add a course adjustment</b><small>Points added to or taken off the whole course</small></span>' + icon('chev', 'row-chev') + '</button>') +
-      (c.mode === 'weighted' ? '<button class="settings-row" data-act="edit-alt"><span class="row-main"><b>Another possible grading</b><small>' +
-        (G.hasAltGrading(c) ? '<span translate="no">' + esc(c.altGrading.categories.map(function (g) { return g.name + ' ' + fmtW(g.weight); }).join(' · ')) + '</span>' : 'If you’re not sure how it’s graded') +
-        '</small></span>' + icon('chev', 'row-chev') + '</button>' : '') +
+      altRowHTML(c) +
       '</section>';
     h += '<div class="danger-zone"><button class="text-btn text-btn-danger" data-act="delete-course">Delete course</button></div>';
     el.innerHTML = h;
     el.dataset.id = c.id;
+  }
+
+  // "Not sure of the weights?": rarely needed, so it waits under More options until it's set up.
+  function altRowHTML(c) {
+    if (c.mode !== 'weighted') return '';
+    var has = G.hasAltGrading(c);
+    var row = '<button class="settings-row" data-act="edit-alt"><span class="row-main"><b>Not sure of the weights?</b><small>' +
+      (has ? '<span translate="no">' + esc(c.altGrading.categories.map(function (g) { return g.name + ' ' + fmtW(g.weight); }).join(' · ')) + '</span>' : 'Compare another way it might be graded') +
+      '</small></span>' + icon('chev', 'row-chev') + '</button>';
+    if (has) return row;
+    return moreToggleHTML('course-more', '', false) + '<div class="hidden">' + row + '</div>';
   }
 
   // ---------- Try grades ----------
@@ -2546,8 +2555,8 @@
     var place = had ? JSON.parse(JSON.stringify(c.altGrading.place || {})) : {};
     var items = [];
     c.categories.forEach(function (g) { g.items.forEach(function (it) { items.push({ item: it, own: g }); }); });
-    var html = '<h2>Another possible grading</h2>' +
-      '<p class="sheet-text">For when you’re not sure how the teacher grades it. It’s only compared on the Forecast tab; your averages keep using the current grading.</p>' +
+    var html = '<h2>Not sure of the weights?</h2>' +
+      '<p class="sheet-text">Set up another way the teacher might grade it. It’s only compared on the Forecast tab; your averages keep using the current weights.</p>' +
       '<div class="sheet-section">Categories</div>' +
       '<div id="altRows" class="edit-rows"></div>' +
       '<button class="add-row" data-act="alt-add" style="border-top:none;padding-left:0"><svg><use href="#sym-plus"/></svg>Add a category</button>' +
@@ -3369,6 +3378,7 @@
     'edit-course': function () { var c = currentCourse(); if (c) courseSheet(c); },
     'edit-categories': function () { var c = currentCourse(); if (c) categoriesSheet(c); },
     'edit-note': function () { var c = currentCourse(); if (c) noteSheet(c); },
+    'course-more': function (el) { toggleMore(el, el.nextElementSibling); },
     'edit-alt': function () { var c = currentCourse(); if (c) altSheet(c); },
     'add-item': function (el) { var c = currentCourse(); if (c) itemSheet(c, null, el.dataset.cat); },
     'edit-item': function (el) { var c = currentCourse(); if (c) itemSheet(c, el.dataset.id); },

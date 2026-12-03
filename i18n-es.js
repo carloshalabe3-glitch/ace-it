@@ -444,6 +444,10 @@
     'New category': 'Nueva categoría',
     'No items yet. Items you add later go in the category with the same name.': 'Aún no hay elementos. Los que agregues después van en la categoría con el mismo nombre.',
     'Other grading removed': 'Otra forma de calificar eliminada',
+    'Not sure of the weights?': '¿No sabes bien los porcentajes?',
+    'Compare another way it might be graded': 'Compara otra forma en que podrían calificar',
+    'Set up another way the teacher might grade it. It’s only compared on the Forecast tab; your averages keep using the current weights.':
+      'Arma otra forma en que el profesor podría calificar. Solo se compara en Pronóstico; tus promedios siguen usando los porcentajes actuales.',
     'Uses the grades you already have in this class.': 'Usa las calificaciones que ya tienes en esta materia.',
     'Add an item': 'Agregar un elemento',
     'Final project': 'Proyecto final',
