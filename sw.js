@@ -1,4 +1,4 @@
-var CACHE_NAME = 'ace-it-v35';
+var CACHE_NAME = 'ace-it-v36';
 var ASSETS = [
   './',
   './index.html',
