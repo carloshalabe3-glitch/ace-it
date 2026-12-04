@@ -1693,6 +1693,13 @@
     c.toBlob(function (blob) {
       if (!blob) { showToast('Couldn’t make the image.'); return; }
       var name = 'ace-compass-' + termLabel(t).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-recap.png';
+      // In the iPhone app it goes straight to Photos (native/photos.js sets this up).
+      if (window.AceSaveImage) {
+        window.AceSaveImage(blob).then(function () { showToast('Saved to Photos.'); }, function (err) {
+          showToast(err && err.denied ? 'To save it, allow Ace Compass to add photos in Settings.' : 'Couldn’t save the image.');
+        });
+        return;
+      }
       var file = null;
       try { file = new File([blob], name, { type: 'image/png' }); } catch (e) {}
       if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
