@@ -278,9 +278,10 @@
   // It draws itself again each time you come back to the app (and, in the iPhone app, the
   // moment Face ID lets you in: the native side calls AceMark.replay()).
   var replayedAt = 0;
+  var markLocked = false;   // the iPhone app's lock screen is up: nobody would see it
   function replayMark() {
     // Once per return, even if both the page and the iPhone app say "you're back".
-    if (reducedMotion() || Date.now() - replayedAt < 1500) return;
+    if (markLocked || reducedMotion() || Date.now() - replayedAt < 1500) return;
     replayedAt = Date.now();
     bootAt = Date.now();
     var mark = document.querySelector('.large-title .brand-mark');
@@ -290,9 +291,11 @@
     void mark.getBoundingClientRect();
     mark.classList.add('is-intro');
   }
-  window.AceMark = { replay: replayMark };
+  window.AceMark = { replay: replayMark, setLocked: function (on) { markLocked = !!on; } };
   var hiddenAt = 0;
   document.addEventListener('visibilitychange', function () {
+    // The iPhone app replays it itself, and with Face ID on only once you've unlocked.
+    if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) return;
     if (document.hidden) { hiddenAt = Date.now(); return; }
     // A quick glance away (pulling down Notification Center) doesn't count as opening it.
     if (hiddenAt && Date.now() - hiddenAt > 1500) replayMark();
