@@ -96,11 +96,13 @@
     var prev = {}, k;
     for (k in memo) prev[k] = memo[k];
     var still = reducedMotion();
+    var rose = false;
     screen.querySelectorAll('[data-count]').forEach(function (el) {
       if (el.closest('.morph-clone')) return;
       var key = el.dataset.count, v = parseFloat(el.dataset.v), old = prev[key];
       memo[key] = v;
       if (old == null || Math.abs(old - v) < 1e-9 || still) return;
+      if ((key === 'cum' || key === 'proj') && v > old) rose = true;
       countTo(el, old, v);
     });
     // Gauge markers slide to their new spot; a goal that changes state gives a small pop.
@@ -123,6 +125,7 @@
       if (old == null || old === el.dataset.s || still) return;
       el.classList.add('is-changed');
     });
+    if (rose) twinkleMark(screen);
   }
 
   // Counts a number from one value to another. Every frame follows the display rules:
@@ -262,6 +265,23 @@
 
   // The app's own icon, for the welcome screens and the About block in Settings.
   var APP_ICON = '<img class="app-icon" src="icons/icon-192.png" alt="" width="60" height="60">';
+
+  // The check mark beside the Overview title draws itself when the app opens: the check
+  // first, then the star lands. The star turns again when your average rises.
+  var bootAt = Date.now();
+  var MARK_PATHS = '<path class="bm-check" d="M9 26l8.5 8.5L33.5 18"/><path class="bm-star" d="M38.5 2l1.85 6.15L46.5 10l-6.15 1.85L38.5 18l-1.85-6.15L30.5 10l6.15-1.85z"/>';
+  function brandMarkHTML() {
+    var since = Date.now() - bootAt;
+    var intro = since < 1400 && !reducedMotion();
+    return '<svg class="brand-mark brand-draw' + (intro ? ' is-intro' : '') + '" viewBox="0 0 48 48" aria-hidden="true"' + (intro ? ' style="--since:' + since + 'ms"' : '') + '>' + MARK_PATHS + '</svg>';
+  }
+  function twinkleMark(screen) {
+    var mark = screen.querySelector('.large-title .brand-mark');
+    if (!mark) return;
+    mark.classList.remove('is-intro', 'is-twinkle');
+    void mark.getBoundingClientRect();
+    mark.classList.add('is-twinkle');
+  }
   function chip(text, kind) { return '<span class="chip ' + (kind ? 'chip-' + kind : '') + '">' + esc(text) + '</span>'; }
 
   function segHTML(name, options, current) {
@@ -341,9 +361,9 @@
       '<p class="empty-text">' + esc(text) + '</p>' + (btnLabel ? '<button class="btn btn-primary" data-act="' + act + '">' + esc(btnLabel) + '</button>' : '') + '</div>';
   }
 
-  function topbarHTML(title, actions) {
+  function topbarHTML(title, actions, mark) {
     return '<header class="topbar topbar-sub topbar-root"><span></span><div class="topbar-title">' + esc(title) + '</div><div class="topbar-actions">' + (actions || '') + '</div></header>' +
-      '<div class="large-title"><h1>' + esc(title) + '</h1></div>';
+      '<div class="large-title' + (mark ? ' brand' : '') + '">' + (mark || '') + '<h1>' + esc(title) + '</h1></div>';
   }
   function subbarHTML(backLabel, title, rightHTML) {
     return '<header class="topbar topbar-sub"><button class="back-btn" data-act="back" aria-label="Back to ' + esc(backLabel) + '"><svg><use href="#sym-back"/></svg><span>' + esc(backLabel) + '</span></button>' +
@@ -870,7 +890,7 @@
   function renderOverview(el) {
     var s = G.summarize(data);
     var addBtn = '<button class="icon-btn icon-btn-primary" data-act="quick-add" aria-label="Add a course"><svg><use href="#sym-plus"/></svg></button>';
-    var h = topbarHTML('Ace Compass', addBtn);
+    var h = topbarHTML('Ace Compass', addBtn, brandMarkHTML());
 
     if (!data.terms.length) {
       h += '<div class="card">' + emptyHTML('terms', 'Add your first term', 'Start with the semester you’re in now, or the first one you finished. Then add its courses.', 'Add a term', 'add-term') + '</div>';

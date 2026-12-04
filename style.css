@@ -271,6 +271,18 @@ svg { display: block; }
 /* Tab screens, like iOS: a large title under a slim bar; scrolled up, it shrinks into the bar. */
 .large-title h1 { font-size: 2.125rem; font-weight: 700; letter-spacing: -0.022em; line-height: 1.12; margin: 0.1rem 0 0.35rem; }
 .topbar-root .topbar-title { max-width: 60%; }
+.large-title.brand { display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
+.brand-mark { width: 30px; height: 30px; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; overflow: visible; }
+.bm-star { fill: currentColor; stroke-width: 1.4; transform-box: fill-box; transform-origin: center; }
+/* The mark draws itself on launch: the check first, then the star lands. --since keeps it
+   in step when the header is redrawn mid-way. The star turns again when your average rises. */
+.brand-draw .bm-check { stroke-dasharray: 36; }
+.brand-draw.is-intro .bm-check { animation: bmDraw 480ms var(--ease-out) backwards; animation-delay: calc(160ms - var(--since, 0ms)); }
+.brand-draw.is-intro .bm-star { animation: bmStar 760ms var(--spring-bouncy) backwards; animation-delay: calc(500ms - var(--since, 0ms)); }
+.brand-draw.is-twinkle .bm-star { animation: bmTwinkle 900ms var(--spring-smooth); }
+@keyframes bmDraw { from { stroke-dashoffset: 36; } }
+@keyframes bmStar { from { transform: scale(0) rotate(-135deg); opacity: 0; } }
+@keyframes bmTwinkle { 0% { transform: none; } 40% { transform: scale(1.6) rotate(90deg); } 100% { transform: rotate(90deg); } }
 .app-icon { display: block; width: 60px; height: 60px; border-radius: 22.5%; }
 
 .topbar-sub { padding-top: calc(env(safe-area-inset-top) + 0.5rem); padding-bottom: 0.5rem; min-height: calc(52px + env(safe-area-inset-top)); }
@@ -892,7 +904,7 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 
 @media (prefers-reduced-motion: reduce) {
   .app.entering .screen.is-active, .app.entering .screen.is-active > *, .course-pane, .setup-inner,
-  .num-pop, .seg.is-moving .seg-thumb, .g-now::before, .g-lab .goal-glyph,
+  .brand-draw .bm-check, .brand-draw .bm-star, .num-pop, .seg.is-moving .seg-thumb, .g-now::before, .g-lab .goal-glyph,
   .impact.is-open .im-val b, .chart-tip { animation: none !important; }
   .g-dot, .g-band, .seg-thumb, .tab-lens, .switch i::after { transition: none !important; }
   .sheet, .sheet-backdrop.is-open .sheet, .toast, .toast.is-open, .impact, .impact.is-open, .tabbar { transition: opacity var(--t-fast) !important; }
