@@ -275,6 +275,28 @@
     var intro = since < 1400 && !reducedMotion();
     return '<svg class="brand-mark brand-draw' + (intro ? ' is-intro' : '') + '" viewBox="0 0 48 48" aria-hidden="true"' + (intro ? ' style="--since:' + since + 'ms"' : '') + '>' + MARK_PATHS + '</svg>';
   }
+  // It draws itself again each time you come back to the app (and, in the iPhone app, the
+  // moment Face ID lets you in: the native side calls AceMark.replay()).
+  var replayedAt = 0;
+  function replayMark() {
+    // Once per return, even if both the page and the iPhone app say "you're back".
+    if (reducedMotion() || Date.now() - replayedAt < 1500) return;
+    replayedAt = Date.now();
+    bootAt = Date.now();
+    var mark = document.querySelector('.large-title .brand-mark');
+    if (!mark) return;
+    mark.classList.remove('is-intro', 'is-twinkle');
+    mark.style.setProperty('--since', '0ms');
+    void mark.getBoundingClientRect();
+    mark.classList.add('is-intro');
+  }
+  window.AceMark = { replay: replayMark };
+  var hiddenAt = 0;
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    // A quick glance away (pulling down Notification Center) doesn't count as opening it.
+    if (hiddenAt && Date.now() - hiddenAt > 1500) replayMark();
+  });
   function twinkleMark(screen) {
     var mark = screen.querySelector('.large-title .brand-mark');
     if (!mark) return;
