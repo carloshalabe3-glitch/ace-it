@@ -783,6 +783,8 @@
     btn.style.maxWidth = Math.max(0, room) + 'px';
   }
   window.addEventListener('scroll', updateCompact, { passive: true });
+  // iPad and Mac windows change size while the app is open: fit the back button again.
+  window.addEventListener('resize', updateCompact);
 
   // ---------- tab bar: tap, or press and slide ----------
 

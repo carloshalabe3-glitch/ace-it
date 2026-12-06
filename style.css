@@ -1160,3 +1160,43 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .tabbar { width: min(320px, calc(100% - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right))); }
 .toast { max-width: calc(100% - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)); }
 .impact { max-width: min(380px, calc(100% - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right))); }
+
+/* ================================================================
+   iPad and Mac
+   ================================================================ */
+/* Window buttons (iPad windows, Mac): the app says how much room they need in the top-left
+   corner (--corner-left, 0 on iPhone). The back button moves clear when the page reaches them. */
+.topbar { padding-left: max(var(--gutter), calc(var(--corner-left, 0px) - max(0px, (100vw - 640px) / 2) + 6px)); }
+
+@media (min-width: 700px) {
+  /* The bar behind the title spans the whole window, not just the column of content. */
+  .app { overflow-x: clip; }
+  .topbar, .topbar.is-compact { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .topbar::before {
+    content: ''; position: absolute; z-index: -1; top: 0; bottom: 0;
+    left: calc(50% - 50vw); width: 100vw;
+    background: var(--bg);
+    transition: background 200ms, box-shadow 200ms;
+  }
+  .topbar.is-compact::before {
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: 0 1px 0 var(--line);
+  }
+}
+
+/* Sheets on a wide screen: a card in the middle, the way iPad shows them. */
+@media (min-width: 700px) and (min-height: 560px) {
+  .sheet-backdrop { align-items: center; padding: calc(env(safe-area-inset-top) + 1.5rem) 1.5rem 1.5rem; }
+  .sheet {
+    max-width: 580px; border-radius: 22px;
+    padding-bottom: 1.25rem;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 3rem);
+    transform: translateY(calc(50vh + 50%));
+    box-shadow: var(--glass-shine), 0 24px 70px -24px rgba(26, 20, 20, 0.4);
+  }
+  :where([data-theme="dark"]) .sheet { box-shadow: var(--glass-shine), 0 24px 70px -24px rgba(0, 0, 0, 0.8); }
+  .sheet-handle { visibility: hidden; height: 0; margin-bottom: 0.4rem; }
+  .sheet-actions { bottom: -1.25rem; }
+}
