@@ -3896,8 +3896,30 @@
   else { persistAsked = true; S.requestPersistence(); }
   setTimeout(maybeNudgeBackup, 1600);
 
+  // For a sync layer (the iPhone app's iCloud sync): replaces the data with a newer copy
+  // from another device and redraws. Returns false while a sheet is open, so nothing
+  // being edited there is pulled out from under it; the caller tries again later.
+  window.AceApp = {
+    getData: function () { return data; },
+    applyData: function (d) {
+      if (document.querySelector('.sheet-backdrop')) return false;
+      data = d;
+      S.save(data);
+      if (!data.onboarded) {
+        popToRoot();
+        renderAll();
+        goTab('overview');
+        if (!setup) showSetup();
+        return true;
+      }
+      if (setup) hideSetup();
+      renderAll();
+      return true;
+    }
+  };
+
   // Debug/test hook (no data leaves the page).
-  window.__aceit = { get data() { return data; }, renderAll: renderAll, push: push, pop: closeTop, commit: commit, get morph() { return morph; } };
+  window.__aceit ={ get data() { return data; }, renderAll: renderAll, push: push, pop: closeTop, commit: commit, get morph() { return morph; } };
 
   if ('serviceWorker' in navigator) {
     // When a new version takes over, reload once so it's used right away
