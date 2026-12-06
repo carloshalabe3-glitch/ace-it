@@ -61,6 +61,35 @@
     return String(parseFloat(x.toFixed(d)));
   }
 
+  // How a course's grade is shown everywhere (rows, finals, recap, widgets):
+  // raw -> rounded ("9.62 -> 10"), or just the final when there is no raw grade.
+  // An official final typed with decimals is itself the raw grade. A whole official
+  // final shows the grade its items add up to, if every item is graded and it rounds
+  // to that same final; otherwise there's nothing to show before it. A whole number
+  // you set yourself (a single-grade estimate) isn't a raw grade either.
+  // Returns { raw, rawText, final } (raw/rawText null = show just the final).
+  function shownGrade(course, r) {
+    var out = { raw: null, rawText: null, final: null };
+    if (!r || !isNum(r.raw)) return out;
+    var t = r.threshold;
+    out.final = r.final;
+    var raw = r.raw;
+    var whole = function (x) { return Math.abs(x - Math.round(x)) < 1e-9; };
+    if (course && isNum(course.posted) && whole(course.posted)) {
+      raw = isNum(r.itemsRaw) && roundFinal(r.itemsRaw, t) === r.final ? r.itemsRaw : null;
+    } else if (whole(raw) && !(course && course.mode !== 'single' && r.gradedWeight > 0)) {
+      raw = null;
+    }
+    if (isNum(raw)) { out.raw = raw; out.rawText = fmtRaw(raw, t); }
+    return out;
+  }
+  // The same as text: "9.62 → 10", or "10".
+  function shownGradeText(course, r) {
+    var g = shownGrade(course, r);
+    if (!isNum(g.final)) return '–';
+    return (g.rawText ? g.rawText + ' → ' : '') + g.final;
+  }
+
   // ---------- input parsing ----------
 
   // "8.9", "17/20", "17 / 20", "89%" -> { score (0-10), points?, max? }. null if invalid.
@@ -207,7 +236,7 @@
     return {
       mode: course.mode, threshold: threshold, hasData: false,
       soFar: null, gradedWeight: 0, pendingWeight: 0, totalWeight: 0,
-      expected: null, best: null, worst: null, raw: null,
+      expected: null, best: null, worst: null, raw: null, itemsRaw: null,
       expectedFinal: null, bestFinal: null, worstFinal: null, final: null,
       expectedPending: null, expectedPendingSource: null, estimate: false, posted: false,
       warnings: [], pendingSlots: [], categoryStats: [], withOwed: null
@@ -281,6 +310,9 @@
         r.expectedPending = expP;
         r.best = adj((earned + pending * 10) / total);
         r.worst = adj(earned / total);
+        // Every item graded: the grade the items add up to, kept even when an official
+        // final is typed over it (see shownGrade).
+        r.itemsRaw = graded > 0 && pending === 0 ? r.worst : null;
         r.expected = isNum(expP) ? adj((earned + pending * expP) / total) : null;
         if (hasPendingAdjustments(course.adjustments) || earnedOwed > earned + EPS) {
           var owedAdj = adjustmentTotal(course.adjustments, true);
@@ -509,7 +541,8 @@
     mine.forEach(function (c) {
       if (!countsToward(c)) return;
       var r = computeCourse(c, { assumed: assumed });
-      if (isNum(r.final)) rows.push({ id: c.id, name: c.name, final: r.final, raw: r.raw });
+      var g = shownGrade(c, r);
+      if (isNum(r.final)) rows.push({ id: c.id, name: c.name, final: r.final, raw: r.raw, shownRaw: g.raw, text: shownGradeText(c, r) });
     });
     if (!rows.length) return null;
     var before = { sum: 0, n: 0 };
@@ -536,7 +569,7 @@
       after: (before.sum + termSum) / (before.n + rows.length),
       best: best,
       bestAll: bestAll,
-      roundedUp: rows.filter(function (x) { return isNum(x.raw) && x.final > x.raw + EPS; }).length,
+      roundedUp: rows.filter(function (x) { return isNum(x.shownRaw) && x.final > x.shownRaw + EPS; }).length,
       buckets: buckets
     };
   }
@@ -626,6 +659,8 @@
     roundFinal: roundFinal,
     minRawFor: minRawFor,
     fmtRaw: fmtRaw,
+    shownGrade: shownGrade,
+    shownGradeText: shownGradeText,
     fmtAvg: fmtAvg,
     fmtNum: fmtNum,
     parseScore: parseScore,

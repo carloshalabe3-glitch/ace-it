@@ -35,6 +35,47 @@ function course(cats, extra) {
 }
 function cat(id, weight, items) { return { id: id, name: id, weight: weight, items: items || [] }; }
 
+console.log('How a course grade is shown');
+test('shown grade: an official whole final shows the grade its items add up to', function () {
+  var c = course([cat('a', 60, [item('x', 9.5)]), cat('b', 40, [item('y', 9.75)])], { posted: 10, done: true });
+  var g = G.shownGrade(c, G.computeCourse(c));
+  near(g.raw, 9.6); eq(g.rawText, '9.60'); eq(g.final, 10);
+  eq(G.shownGradeText(c, G.computeCourse(c)), '9.60 → 10');
+});
+test('shown grade: official final only (no items) shows just the final', function () {
+  var c = { id: 's1', mode: 'single', rounding: { threshold: 5 }, single: {}, posted: 10, done: true };
+  var g = G.shownGrade(c, G.computeCourse(c));
+  eq(g.raw, null); eq(g.final, 10); eq(G.shownGradeText(c, G.computeCourse(c)), '10');
+});
+test('shown grade: an official final with decimals is the raw grade', function () {
+  var c = { id: 's2', mode: 'single', rounding: { threshold: 5 }, single: {}, posted: 9.47, done: true };
+  eq(G.shownGradeText(c, G.computeCourse(c)), '9.47 → 9');
+  var w = course([cat('a', 100, [item('x', 8)])], { posted: 9.6, done: true });
+  eq(G.shownGradeText(w, G.computeCourse(w)), '9.60 → 10');
+});
+test('shown grade: items still pending or a different official final → just the final', function () {
+  var p = course([cat('a', 50, [item('x', 9.6)]), cat('b', 50, [item('y', null)])], { posted: 10, done: true });
+  eq(G.shownGradeText(p, G.computeCourse(p)), '10');
+  var d = course([cat('a', 100, [item('x', 8.2)])], { posted: 10, done: true });
+  eq(G.shownGradeText(d, G.computeCourse(d)), '10');
+});
+test('shown grade: a whole raw from items keeps its raw; a whole estimate does not', function () {
+  var w = course([cat('a', 100, [item('x', 10)])], { done: true });
+  eq(G.shownGradeText(w, G.computeCourse(w)), '10.00 → 10');
+  var s = { id: 's3', mode: 'single', rounding: { threshold: 5 }, single: { expected: 9 } };
+  eq(G.shownGradeText(s, G.computeCourse(s)), '9');
+  var ip = course([cat('a', 50, [item('x', 9.62)]), cat('b', 50, [item('y', null)])]);
+  eq(G.shownGradeText(ip, G.computeCourse(ip)), '9.62 → 10');
+});
+test('recap: rounded-up count and best text use the shown grade', function () {
+  var d = { settings: {}, terms: [{ id: 't1', order: 1 }], courses: [
+    course([cat('a', 100, [item('x', 9.6)])], { posted: 10, done: true, counts: true }),
+    { id: 's4', termId: 't1', name: 'S', mode: 'single', rounding: { threshold: 5 }, single: {}, posted: 9, done: true, counts: true }
+  ] };
+  var rc = G.termRecap(d, 't1');
+  eq(rc.roundedUp, 1); eq(rc.best.text, '9.60 → 10');
+});
+
 console.log('Rounding');
 test('rule .5: 8.49 -> 8, 8.50 -> 9, 9.49 -> 9, 9.50 -> 10', function () {
   eq(G.roundFinal(8.49, 5), 8); eq(G.roundFinal(8.5, 5), 9); eq(G.roundFinal(9.49, 5), 9); eq(G.roundFinal(9.5, 5), 10);

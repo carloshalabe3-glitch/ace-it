@@ -253,13 +253,22 @@
 
   // "9.47 → 10": the raw grade, and the rounded final it becomes in its own tile.
   var ARROW = '<svg class="pair-arrow" viewBox="0 0 16 10" aria-hidden="true"><path d="M1 5h13M10 1l4 4-4 4"/></svg>';
-  function pairHTML(raw, t, cls, key) {
+  function pairHTML(raw, t, cls, key, always) {
     if (!isNum(raw)) return '<span class="pair is-muted"><span class="raw">–</span></span>';
     var fin = G.roundFinal(raw, t);
-    // A whole grade is its own final: just the tile.
-    var whole = Math.abs(raw - fin) < 1e-9;
+    // A whole projection is its own final: just the tile. (A course's grade passes
+    // `always`: when it has a raw grade, the raw always shows, "10.00 → 10".)
+    var whole = !always && Math.abs(raw - fin) < 1e-9;
     return '<span class="pair ' + (cls || '') + '"' + (key ? countAttr(key, raw, 'pair', t) : '') + '>' +
       (whole ? '' : '<span class="raw">' + G.fmtRaw(raw, t) + '</span>' + ARROW + '<span class="sr-only"> rounds to </span>') + '<b class="fin">' + fin + '</b></span>';
+  }
+  // A course's grade, shown one way everywhere: raw → rounded ("9.62 → 10"), or just
+  // the final when there's no raw grade (an official final typed in, nothing to add up).
+  function gradeHTML(c, r, cls, key) {
+    var g = G.shownGrade(c, r);
+    if (!isNum(g.final)) return pairHTML(null);
+    if (isNum(g.raw)) return pairHTML(g.raw, thr(c), cls, key, true);
+    return '<span class="pair ' + (cls || '') + '"' + (key ? countAttr(key, g.final, 'pair', thr(c)) : '') + '><b class="fin">' + g.final + '</b></span>';
   }
   function avgHTML(key, v) { return '<span' + countAttr(key, v) + '>' + G.fmtAvg(v) + '</span>'; }
 
@@ -371,7 +380,7 @@
   function courseRowHTML(c, sub) {
     var r = result(c);
     var t = thr(c);
-    var right = isNum(r.raw) ? pairHTML(r.raw, t, (r.estimate ? 'is-est' : '') + (isFinal(c) ? ' is-final' : ''), 'c:' + c.id) : '<span class="row-value">No grades yet</span>';
+    var right = isNum(r.raw) ? gradeHTML(c, r, (r.estimate ? 'is-est' : '') + (isFinal(c) ? ' is-final' : ''), 'c:' + c.id) : '<span class="row-value">No grades yet</span>';
     var subParts = [];
     if (sub) subParts.push('<span>' + esc(sub) + '</span>');
     var chips = courseChips(c, r);
@@ -1458,7 +1467,7 @@
       var r = result(c);
       return '<button class="gb-row" data-act="gb-open" data-id="' + c.id + '" data-morph-id="c:' + c.id + '">' +
         '<span class="gb-name"><span class="row-title">' + esc(c.name) + '</span><small>' + esc(termLabel(termById(c.termId))) + '</small></span>' +
-        pairHTML(isNum(r.raw) ? r.raw : r.final, thr(c), 'is-final') + '</button>';
+        gradeHTML(c, r, 'is-final') + '</button>';
     }).join('');
     chart.appendChild(pop);
     chart.classList.add('has-pick');
@@ -1606,8 +1615,8 @@
     var lines = '';
     lines += '<div class="rc-line"><span>Cumulative</span><b class="num">' + (isNum(rc.before) ? '<span class="rc-was">' + G.fmtAvg(rc.before) + '</span>' + ARROW : '') + G.fmtAvg(rc.after) + '</b></div>';
     var ba = rc.bestAll || [rc.best];
-    if (ba.length === 1) lines += '<div class="rc-line"><span>Best class</span><b><span translate="no">' + esc(ba[0].name) + '</span> · ' + ba[0].final + '</b></div>';
-    else if (ba.length === 2) lines += '<div class="rc-line"><span>Best classes</span><b><span translate="no">' + esc(ba[0].name + ', ' + ba[1].name) + '</span> · ' + ba[0].final + '</b></div>';
+    if (ba.length === 1) lines += '<div class="rc-line"><span>Best class</span><b><span translate="no">' + esc(ba[0].name) + '</span> · <span class="num rc-grade">' + esc(bestText(ba)).replace(' → ', ARROW) + '</span></b></div>';
+    else if (ba.length === 2) lines += '<div class="rc-line"><span>Best classes</span><b><span translate="no">' + esc(ba[0].name + ', ' + ba[1].name) + '</span> · <span class="num rc-grade">' + esc(bestText(ba)).replace(' → ', ARROW) + '</span></b></div>';
     else {
       // A real tie: say how many, and tap to see which ones.
       lines += '<button class="rc-line rc-tie" data-act="recap-best" aria-expanded="false"><span>Best classes</span><b>' + tieText(ba) + icon('chev', 'rc-chev') + '</b></button>' +
@@ -1625,6 +1634,12 @@
       '<div class="rc-lines">' + lines + '</div><div class="rc-bars">' + bars + '</div></section>';
   }
 
+  // The best class's grade, raw → rounded like everywhere else. Two tied classes share it
+  // only when both show the same; otherwise just the final they share.
+  function bestText(list) {
+    var same = list.every(function (x) { return x.text === list[0].text; });
+    return same && list[0].text ? list[0].text : String(list[0].final);
+  }
   function tieText(list) { var f = list[0].final; return list.length + ' with ' + (f === 8 ? 'an ' : 'a ') + f; }
 
   // The recap as a picture to keep or send: drawn on a canvas in the hero colors.
@@ -1661,8 +1676,8 @@
     // lines
     var ba = rc.bestAll || [rc.best];
     var rows = [[T('Cumulative'), (isNum(rc.before) ? G.fmtAvg(rc.before) + '  →  ' : '') + G.fmtAvg(rc.after)],
-      ba.length === 1 ? [T('Best class'), ba[0].name + ' · ' + ba[0].final]
-        : ba.length === 2 ? [T('Best classes'), ba[0].name + ', ' + ba[1].name + ' · ' + ba[0].final]
+      ba.length === 1 ? [T('Best class'), ba[0].name, bestText(ba)]
+        : ba.length === 2 ? [T('Best classes'), ba[0].name + ', ' + ba[1].name, bestText(ba)]
           : [T('Best classes'), T(tieText(ba))]];
     if (rc.roundedUp) rows.push([T('Rounded up'), T(plural(rc.roundedUp, 'final'))]);
     var y0 = 735;
@@ -1671,9 +1686,10 @@
       g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(90, y - 62, W - 180, 2);
       g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('600', 38); g.textAlign = 'left'; g.fillText(row[0], 90, y);
       g.fillStyle = '#fff'; g.font = font('700', 40); g.textAlign = 'right';
-      var v = row[1];
-      while (g.measureText(v).width > 560 && v.length > 4) v = v.slice(0, -2) + '…';
-      g.fillText(v, W - 90, y);
+      // A long class name gets cut, never the grade after it.
+      var v = row[1], tail = row[2] != null ? ' · ' + row[2] : '';
+      while (g.measureText(v + tail).width > 560 && v.length > 4) v = v.slice(0, -2) + '…';
+      g.fillText(v + tail, W - 90, y);
       g.textAlign = 'left';
     });
     // bars
@@ -1729,7 +1745,7 @@
 
     var label = isFinal(c) ? 'Final grade' : (r.estimate ? 'Estimate' : 'Expected final');
     h += '<div class="big-grade"><div class="big-label">' + label + '</div>' +
-      (isNum(r.raw) ? pairHTML(r.raw, t, 'pair-lg' + (r.estimate ? ' is-est' : '') + (isFinal(c) ? ' is-final' : ''), 'raw') : '<div class="hero-empty" style="color:var(--ink-soft)">No grades yet</div>') + '</div>';
+      (isNum(r.raw) ? gradeHTML(c, r, 'pair-lg' + (r.estimate ? ' is-est' : '') + (isFinal(c) ? ' is-final' : ''), 'raw') : '<div class="hero-empty" style="color:var(--ink-soft)">No grades yet</div>') + '</div>';
     h += '<div class="chips">' + chip(ruleText(t) + (c.rounding.unconfirmed ? ' · unconfirmed' : ''), c.rounding.unconfirmed ? 'warn' : 'line') +
       (G.hasAltGrading(c) ? chip('Grading unconfirmed', 'warn') : '') +
       (r.estimate ? chip('Estimate', 'warn') : '') + (isFinal(c) ? chip('Final', 'good') : '') + (!c.counts ? chip('Not counted in average') : '') + '</div>';
@@ -2074,17 +2090,17 @@
     refreshTrySoon(screen, key, true);
   }
 
-  function projBox(label, raw, t, note, act, cls) {
+  function projBox(label, raw, t, note, act, cls, gradeEl) {
     var tag = act ? 'button' : 'div';
     return '<' + tag + ' class="proj ' + (cls || '') + '"' + (act ? ' data-act="' + act + '"' : '') + '><div class="proj-label">' + esc(label) + '</div>' +
-      '<div class="proj-val">' + pairHTML(raw, t, '', 'p:' + label) + '</div>' + (note ? '<div class="proj-note">' + note + '</div>' : '') + '</' + tag + '>';
+      '<div class="proj-val">' + (gradeEl || pairHTML(raw, t, '', 'p:' + label)) + '</div>' + (note ? '<div class="proj-note">' + note + '</div>' : '') + '</' + tag + '>';
   }
 
   function singleCardHTML(c, r, t) {
     var s = c.single || {};
     var h = '<section class="card"><div class="card-head"><h3>' + (isNum(c.posted) ? 'Official grade' : 'Single grade') + '</h3><button class="text-btn text-btn-sm" data-act="edit-course" data-id="' + c.id + '">Edit</button></div><div class="proj-grid">';
     if (isNum(c.posted)) {
-      h += projBox('Final', r.raw, t, 'Posted by the school') + '</div>';
+      h += projBox('Final', r.raw, t, 'Posted by the school', '', '', gradeHTML(c, r, '', 'p:Final')) + '</div>';
     } else {
       h += projBox('Expected', r.expected, t, r.expectedPendingSource === 'assumed' ? 'Assumed (no estimate set)' : 'Your estimate');
       var range = isNum(s.low) || isNum(s.high)
@@ -2115,7 +2131,7 @@
       h += projBox('Best case', r.best, t, 'Pending at 10');
       h += projBox('Worst case', r.worst, t, 'Pending at 0');
     } else {
-      h += projBox('Final', r.raw, t, isNum(c.posted) ? 'Posted by the school' : 'From your items');
+      h += projBox('Final', r.raw, t, isNum(c.posted) ? 'Posted by the school' : 'From your items', '', '', gradeHTML(c, r, '', 'p:Final'));
     }
     if (isNum(r.withOwed)) h += projBox('If owed points come through', r.withOwed, t, 'Expected case with every pending bonus applied', '', 'proj-wide');
     h += '</div></section>';
@@ -2131,7 +2147,7 @@
         '<span class="l">Split</span><span class="l">' + split(c.categories) + '</span><span class="l">' + split(ac.categories) + '</span>';
       var rows = isFinal(c) ? [['Final', 'raw']] : [['Expected', 'expected'], ['Best', 'best'], ['Worst', 'worst']];
       rows.forEach(function (row) {
-        h += '<span class="l">' + row[0] + '</span><span>' + pairHTML(r[row[1]], t) + '</span><span>' + pairHTML(alt[row[1]], t) + '</span>';
+        h += '<span class="l">' + row[0] + '</span><span>' + (row[1] === 'raw' ? gradeHTML(c, r) : pairHTML(r[row[1]], t)) + '</span><span>' + (row[1] === 'raw' ? gradeHTML(ac, alt) : pairHTML(alt[row[1]], t)) + '</span>';
       });
       h += '</div>';
       var fa = isFinal(c) ? r.final : r.expectedFinal, fb = isFinal(c) ? alt.final : alt.expectedFinal;
@@ -2284,7 +2300,7 @@
         [now, pick].forEach(function (v) { if (isNum(v) && options.indexOf(v) < 0) options.push(v); });
         options.sort(function (a, b) { return b - a; });
         h += '<div class="wi-course"><div class="wi-course-top"><span class="row-title">' + esc(c.name) + '</span>' +
-          '<span class="row-sub">' + (isNum(r.raw) ? 'Now ' + pairHTML(r.raw, thr(c), r.estimate ? 'is-est' : '') : 'No grades yet') + '</span></div>' +
+          '<span class="row-sub">' + (isNum(r.raw) ? 'Now ' + gradeHTML(c, r, r.estimate ? 'is-est' : '') : 'No grades yet') + '</span></div>' +
           '<div class="wi-picks" role="radiogroup" aria-label="' + esc(c.name) + ' final grade">' + options.map(function (v) {
             return '<button class="wi-pick' + (v === pick ? ' is-on' : '') + (v === now ? ' is-now' : '') + '" data-act="wi-pick" data-id="' + c.id + '" data-val="' + v + '" role="radio" aria-checked="' + (v === pick) + '">' + v + '</button>';
           }).join('') + '</div></div>';
@@ -3193,10 +3209,10 @@
       var notes = finalsNotes(c, r);
       return '<div class="fg-row" data-id="' + c.id + '"><div class="fg-main"><span class="row-title">' + esc(c.name) + '</span>' +
         '<span class="row-sub">Expected ' + exp + (notes.length ? ' · ' + esc(notes.join(', ')) : '') + '</span></div>' +
-        '<div class="fg-end"><span class="fg-fin" aria-live="polite"></span><input class="fg-in" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="' + (isNum(r.expectedFinal) ? r.expectedFinal : '') + '" aria-label="Official final for ' + esc(c.name) + '"></div></div>';
+        '<div class="fg-end"><input class="fg-in" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="' + (isNum(r.expectedFinal) ? r.expectedFinal : '') + '" aria-label="Official final for ' + esc(c.name) + '"><span class="fg-fin" aria-live="polite"></span></div></div>';
     }).join('');
     var done = already.length ? '<div class="sheet-section">Already final</div><div class="fg-done">' + already.map(function (c) {
-      return '<div class="fg-row is-final"><span class="row-title">' + esc(c.name) + '</span><b class="fg-final">' + result(c).final + '</b></div>';
+      return '<div class="fg-row is-final"><span class="row-title">' + esc(c.name) + '</span>' + gradeHTML(c, result(c), 'is-final fg-final') + '</div>';
     }).join('') + '</div>' : '';
     openSheet('<h2>Final grades</h2><p class="sheet-text">' + esc(termLabel(t)) + '. Type each final as the school posts it, and leave the rest blank for later.</p>' +
       '<div class="fg-list">' + rows + '</div>' + done +
@@ -3215,7 +3231,7 @@
           var x = read(inp);
           row.classList.toggle('is-bad', !!x.bad);
           row.classList.toggle('is-set', isNum(x.v));
-          // A grade with decimals shows what it rounds to under this course's rule.
+          // A grade with decimals shows what it rounds to under this course's rule: 9.6 → 10.
           row.querySelector('.fg-fin').textContent = isNum(x.v) && Math.round(x.v) !== x.v ? '→ ' + G.roundFinal(x.v, thr(c)) : '';
           setErr(bd, '');
         });
