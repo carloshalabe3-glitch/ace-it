@@ -84,7 +84,7 @@
   var lastSnap = null;  // every course's grade and the averages, as of the last redraw
 
   function countAttr(key, v, fmt, t) {
-    return isNum(v) ? ' data-count="' + key + '" data-v="' + v + '"' + (fmt ? ' data-fmt="' + fmt + '"' : '') + (t ? ' data-t="' + t + '"' : '') : '';
+    return isNum(v) ? ' data-count="' + key + '" data-v="' + v + '"' + (fmt ? ' data-fmt="' + fmt + '"' : '') + (isNum(t) ? ' data-t="' + t + '"' : '') : '';
   }
   function cut2(v) { return Math.floor(v * 100 + 1e-7) / 100; }
 
@@ -132,7 +132,7 @@
   // averages are cut to two decimals, and a raw grade always sits beside its own rounding.
   function countTo(el, from, to) {
     var fmt = el.dataset.fmt || 'avg';
-    var t = +el.dataset.t || 5;
+    var t = el.dataset.t ? +el.dataset.t : 5;
     var rawEl = fmt === 'pair' ? el.querySelector('.raw') : el;
     var finEl = fmt === 'pair' ? el.querySelector('.fin') : null;
     if (!rawEl) {
@@ -141,12 +141,12 @@
       return;
     }
     var endRaw = rawEl.textContent, endFin = finEl ? finEl.textContent : '';
-    var startFin = finEl ? String(G.roundFinal(from, t)) : '';
+    var startFin = finEl ? G.fmtFinal(G.roundFinal(from, t)) : '';
     function show(v, exact) {
       if (fmt === 'avg') { rawEl.textContent = G.fmtAvg(v); return; }
       var q = exact ? v : cut2(v);
       rawEl.textContent = G.fmtRaw(q, t);
-      if (finEl) finEl.textContent = G.roundFinal(q, t);
+      if (finEl) finEl.textContent = G.fmtFinal(G.roundFinal(q, t));
     }
     show(from, true);
     var t0 = 0, dur = 700;
@@ -200,7 +200,7 @@
     var cells = '';
     if (one && one.now && isNum(one.now.fin)) {
       var wasFin = one.was && isNum(one.was.fin) ? one.was.fin : null;
-      cells += impactCell(one.now.done ? 'Final' : 'Expected', wasFin, one.now.fin, String);
+      cells += impactCell(one.now.done ? 'Final' : 'Expected', wasFin, one.now.fin, G.fmtFinal);
     }
     if (differs(a.official, b.official) && isNum(b.official)) cells += impactCell('Cumulative', a.official, b.official, G.fmtAvg);
     else if (isNum(b.projected)) cells += impactCell('Projected', a.projected, b.projected, G.fmtAvg);
@@ -247,7 +247,12 @@
     (c.categories || []).forEach(function (g) { g.items.forEach(function (it) { if (it.id === itemId) hit = { cat: g, item: it }; }); });
     return hit;
   }
-  function ruleText(t) { return t === 6 ? 'Rounds up from .6' : 'Rounds up from .5'; }
+  // "9.62 → 10", or with no rounding just "9.62".
+  function expText(raw, t) {
+    if (!isNum(raw)) return '–';
+    return t === 0 ? G.fmtFinal(G.roundFinal(raw, 0)) : G.fmtRaw(raw, t) + ' → ' + G.roundFinal(raw, t);
+  }
+  function ruleText(t) { return t === 6 ? 'Rounds up from .6' : t === 0 ? 'No rounding' : 'Rounds up from .5'; }
 
   // ---------- HTML pieces ----------
 
@@ -258,9 +263,9 @@
     var fin = G.roundFinal(raw, t);
     // A whole projection is its own final: just the tile. (A course's grade passes
     // `always`: when it has a raw grade, the raw always shows, "10.00 → 10".)
-    var whole = !always && Math.abs(raw - fin) < 1e-9;
+    var whole = t === 0 || (!always && Math.abs(raw - fin) < 1e-9);
     return '<span class="pair ' + (cls || '') + '"' + (key ? countAttr(key, raw, 'pair', t) : '') + '>' +
-      (whole ? '' : '<span class="raw">' + G.fmtRaw(raw, t) + '</span>' + ARROW + '<span class="sr-only"> rounds to </span>') + '<b class="fin">' + fin + '</b></span>';
+      (whole ? '' : '<span class="raw">' + G.fmtRaw(raw, t) + '</span>' + ARROW + '<span class="sr-only"> rounds to </span>') + '<b class="fin">' + G.fmtFinal(fin) + '</b></span>';
   }
   // A course's grade, shown one way everywhere: raw → rounded ("9.62 → 10"), or just
   // the final when there's no raw grade (an official final typed in, nothing to add up).
@@ -268,7 +273,7 @@
     var g = G.shownGrade(c, r);
     if (!isNum(g.final)) return pairHTML(null);
     if (isNum(g.raw)) return pairHTML(g.raw, thr(c), cls, key, true);
-    return '<span class="pair ' + (cls || '') + '"' + (key ? countAttr(key, g.final, 'pair', thr(c)) : '') + '><b class="fin">' + g.final + '</b></span>';
+    return '<span class="pair ' + (cls || '') + '"' + (key ? countAttr(key, g.final, 'pair', thr(c)) : '') + '><b class="fin">' + G.fmtFinal(g.final) + '</b></span>';
   }
   function avgHTML(key, v) { return '<span' + countAttr(key, v) + '>' + G.fmtAvg(v) + '</span>'; }
 
@@ -367,6 +372,7 @@
     if (r.estimate) out.push(chip('Estimate', 'warn'));
     if (G.hasAltGrading(c)) out.push(chip('Grading unconfirmed', 'warn'));
     if (thr(c) === 6) out.push(chip('.6 rule', 'line'));
+    if (thr(c) === 0) out.push(chip('No rounding', 'line'));
     if (c.rounding.unconfirmed) out.push(chip('Rule unconfirmed', 'warn'));
     if (!c.counts) out.push(chip('Not counted'));
     if (G.atRisk(c, r, data.settings.passingGrade)) out.push(chip('At risk', 'risk'));
@@ -1124,7 +1130,7 @@
 
   function upNeedHTML(c, it) {
     var r = result(c);
-    var F = r.expectedFinal;
+    var F = G.wholeOf(r.expectedFinal);
     if (!isNum(F)) return '';
     var opts = { assumed: assumed() };
     var n = G.neededOnItem(c, it.id, F, opts);
@@ -1409,7 +1415,7 @@
     var total = 0;
     data.courses.forEach(function (c) {
       if (!c.counts || !isFinal(c)) return;
-      var f = result(c).final;
+      var f = G.wholeOf(result(c).final);
       if (!isNum(f)) return;
       var b = f >= 10 ? buckets[0] : f <= 6 ? buckets[4] : buckets[10 - f];
       b.names.push(c.name); (b.ids || (b.ids = [])).push(c.id); total++;
@@ -1663,9 +1669,9 @@
   // only when both show the same; otherwise just the final they share.
   function bestText(list) {
     var same = list.every(function (x) { return x.text === list[0].text; });
-    return same && list[0].text ? list[0].text : String(list[0].final);
+    return same && list[0].text ? list[0].text : G.fmtFinal(list[0].final);
   }
-  function tieText(list) { var f = list[0].final; return list.length + ' with ' + (f === 8 ? 'an ' : 'a ') + f; }
+  function tieText(list) { var f = list[0].final; return list.length + ' with ' + (G.wholeOf(f) === 8 ? 'an ' : 'a ') + G.fmtFinal(f); }
 
   // The recap as a picture to keep or send: drawn on a canvas in the hero colors.
   function recapImage(t) {
@@ -2089,7 +2095,7 @@
       var dcopy = Object.assign({}, data, { courses: data.courses.map(function (x) { return x.id === c.id ? copy : x; }) });
       now = G.summarize(dcopy).projected;
     }
-    h += '<div class="try-lines' + (any ? '' : ' is-idle') + '"><span>Now</span><span class="num">' + (isNum(r.expected) ? G.fmtRaw(r.expected, t) + ' → ' + r.expectedFinal : '–') + '</span>' +
+    h += '<div class="try-lines' + (any ? '' : ' is-idle') + '"><span>Now</span><span class="num">' + expText(r.expected, t) + '</span>' +
       (c.counts && isNum(was) && isNum(now) ? '<span>Your average</span><span class="num">' + G.fmtAvg(was) + ' → <b>' + G.fmtAvg(now) + '</b></span>' : '') + '</div>';
     if (isNum(hold) && r.pendingSlots.length > 1) h += '<p class="hint try-rest' + (any && !full ? '' : ' is-idle') + '" style="margin-top:0.4rem">The rest counts at ' + G.fmtNum(hold, 2) + ', your expected grade.</p>';
     return h;
@@ -2177,8 +2183,9 @@
       h += '</div>';
       var fa = isFinal(c) ? r.final : r.expectedFinal, fb = isFinal(c) ? alt.final : alt.expectedFinal;
       if (isNum(fa) && isNum(fb)) {
-        h += fa === fb ? '<p class="verdict is-same">The rounded final is ' + fa + ' either way.</p>'
-          : '<p class="verdict is-change">The rounded final is ' + fa + ' now, ' + fb + ' with option B.</p>';
+        var finWord = t === 0 ? 'The final is ' : 'The rounded final is ';
+        h += fa === fb ? '<p class="verdict is-same">' + finWord + G.fmtFinal(fa) + ' either way.</p>'
+          : '<p class="verdict is-change">' + finWord + G.fmtFinal(fa) + ' now, ' + G.fmtFinal(fb) + ' with option B.</p>';
       }
       h += '</section>';
     }
@@ -2196,7 +2203,7 @@
         if (need.status === 'secured') val = chip('Already secured', 'good');
         else if (need.status === 'impossible') val = chip('Not possible' + (isNum(need.average) ? ' (needs ' + ceil2(need.average) + ')' : ''));
         else val = '<b>' + ceil2(need.average) + '</b><small>' + esc(onWhat) + '</small>';
-        h += '<div class="need-row"><span class="need-target">To get ' + (F === 8 ? 'an ' : 'a ') + F + '<small>Raw ' + G.minRawFor(F, t).toFixed(2) + ' or more</small></span><span class="need-val">' + val + '</span></div>';
+        h += '<div class="need-row"><span class="need-target">To get ' + (F === 8 ? 'an ' : 'a ') + F + (t === 0 ? '' : '<small>Raw ' + G.minRawFor(F, t).toFixed(2) + ' or more</small>') + '</span><span class="need-val">' + val + '</span></div>';
       });
       h += '<p class="hint">' + (onePending ? 'Left to grade: ' : 'Left to grade (the same average on each): ') + esc(pendNames.join(', ')) + '.' +
         (G.hasPendingAdjustments(c.adjustments) || r.withOwed != null ? ' Owed points aren’t counted until you switch them on.' : '') + '</p></section>';
@@ -2327,7 +2334,7 @@
         h += '<div class="wi-course"><div class="wi-course-top"><span class="row-title">' + esc(c.name) + '</span>' +
           '<span class="row-sub">' + (isNum(r.raw) ? 'Now ' + gradeHTML(c, r, r.estimate ? 'is-est' : '') : 'No grades yet') + '</span></div>' +
           '<div class="wi-picks" role="radiogroup" aria-label="' + esc(c.name) + ' final grade">' + options.map(function (v) {
-            return '<button class="wi-pick' + (v === pick ? ' is-on' : '') + (v === now ? ' is-now' : '') + '" data-act="wi-pick" data-id="' + c.id + '" data-val="' + v + '" role="radio" aria-checked="' + (v === pick) + '">' + v + '</button>';
+            return '<button class="wi-pick' + (v === pick ? ' is-on' : '') + (v === now ? ' is-now' : '') + '" data-act="wi-pick" data-id="' + c.id + '" data-val="' + v + '" role="radio" aria-checked="' + (v === pick) + '">' + G.fmtFinal(v) + '</button>';
           }).join('') + '</div></div>';
       });
       h += '</section>' + tipHTML('whatif-dot', 'The dot marks each course’s expected final right now.');
@@ -2367,8 +2374,8 @@
       settingsRow('set-total', 'Total courses in degree', st.totalCourses ? st.totalCourses + ' courses' : 'Not set · optional, for whole-degree predictions') +
       settingsRow('set-passing', 'Passing grade', G.fmtNum(st.passingGrade) + ' · courses below it are flagged at risk') +
       settingsRow('set-assumed', 'Future courses assumed at', isNum(st.futureAssumed) ? G.fmtNum(st.futureAssumed) : G.fmtNum(assumed()) + ' (your Goal)') +
-      '<div class="toggle-row"><span class="row-main">Default rounding<small style="display:block;color:var(--ink-soft);font-size:.8rem">For new courses</small></span><span style="width:150px">' +
-      segHTML('default-rule', [{ val: 5, label: '.5' }, { val: 6, label: '.6' }], st.defaultThreshold) + '</span></div></section>';
+      '<div class="toggle-row"><span class="row-main">Default rounding<small style="display:block;color:var(--ink-soft);font-size:.8rem">For new courses</small></span><span style="width:160px">' +
+      segHTML('default-rule', [{ val: 5, label: '.5' }, { val: 6, label: '.6' }, { val: 0, label: 'Off', aria: 'No rounding' }], st.defaultThreshold) + '</span></div></section>';
 
     h += '<section class="card card-flush"><div class="card-head"><h3>Goals</h3><button class="text-btn text-btn-sm" data-act="edit-tiers">Edit</button></div>' +
       (st.tiers.length ? st.tiers.map(function (t) { return '<div class="row"><span class="row-main"><span class="row-title">' + esc(t.name) + '</span></span><span class="row-end"><span class="score num">' + G.fmtNum(t.target) + '</span></span></div>'; }).join('')
@@ -2636,7 +2643,7 @@
       '<div class="field"><label for="sHigh">High <span class="opt">opt.</span></label><input type="text" inputmode="decimal" id="sHigh" value="' + (isNum(s.high) ? s.high : '') + '"></div></div></div></div>' +
       (isNew ? moreToggleHTML('c-more', 'cMoreNote') : '') +
       '<div id="cMore"' + (isNew ? ' class="hidden"' : '') + '>' +
-      '<div class="field"><span class="field-label">Rounding rule</span>' + segHTML('c-rule', [{ val: 5, label: 'From .5' }, { val: 6, label: 'From .6' }], threshold) +
+      '<div class="field"><span class="field-label">Rounding rule</span>' + segHTML('c-rule', [{ val: 5, label: 'From .5' }, { val: 6, label: 'From .6' }, { val: 0, label: 'None' }], threshold) +
       '<p class="field-hint" id="ruleHint"></p></div>' +
       '<div class="field-inline"><span>Rule unconfirmed</span>' + switchHTML('c-rule-unc', c.rounding.unconfirmed) + '</div>' +
       '<div class="field-inline"><span>Counts toward average</span>' + switchHTML('c-counts', c.counts) + '</div></div>' +
@@ -2649,7 +2656,8 @@
         if (!node) return;
         var v = num(val(bd, '#cFinal'));
         node.textContent = v !== null && !isNaN(v) && v >= 0 && v <= 10 && Math.round(v) !== v
-          ? G.fmtRaw(v, threshold) + ' rounds to ' + G.roundFinal(v, threshold) + ' in your official average.'
+          ? (threshold === 0 ? 'Counts as ' + G.fmtFinal(G.roundFinal(v, 0)) + ' in your official average.'
+            : G.fmtRaw(v, threshold) + ' rounds to ' + G.roundFinal(v, threshold) + ' in your official average.')
           : 'As the school posted it. Counts toward your official average.';
       }
       function sync() {
@@ -2658,7 +2666,7 @@
         q(bd, '#singleFields').classList.toggle('hidden', mode !== 'single');
         if (q(bd, '#finishedFields')) q(bd, '#finishedFields').classList.toggle('hidden', !finished);
         if (q(bd, '#cAnother')) q(bd, '#cAnother').classList.toggle('hidden', !finished);
-        q(bd, '#ruleHint').textContent = threshold === 6 ? '8.6 becomes 9, and 8.5 stays 8.' : '8.5 becomes 9, and 9.49 stays 9.';
+        q(bd, '#ruleHint').textContent = threshold === 6 ? '8.6 becomes 9, and 8.5 stays 8.' : threshold === 0 ? '8.76 stays 8.76. Nothing is rounded.' : '8.5 becomes 9, and 9.49 stays 9.';
         if (q(bd, '#cMoreNote')) q(bd, '#cMoreNote').textContent = ruleText(threshold);
         finalHint();
       }
@@ -3274,11 +3282,11 @@
     var already = cs.filter(isFinal);
     var rows = open.map(function (c) {
       var r = result(c), th = thr(c);
-      var exp = isNum(r.expected) ? G.fmtRaw(r.expected, th) + ' → ' + r.expectedFinal : '–';
+      var exp = expText(r.expected, th);
       var notes = finalsNotes(c, r);
       return '<div class="fg-row" data-id="' + c.id + '"><div class="fg-main"><span class="row-title">' + esc(c.name) + '</span>' +
         '<span class="row-sub">Expected ' + exp + (notes.length ? ' · ' + esc(notes.join(', ')) : '') + '</span></div>' +
-        '<div class="fg-end"><input class="fg-in" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="' + (isNum(r.expectedFinal) ? r.expectedFinal : '') + '" aria-label="Official final for ' + esc(c.name) + '"><span class="fg-fin" aria-live="polite"></span></div></div>';
+        '<div class="fg-end"><input class="fg-in" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="' + (isNum(r.expectedFinal) ? G.fmtFinal(r.expectedFinal) : '') + '" aria-label="Official final for ' + esc(c.name) + '"><span class="fg-fin" aria-live="polite"></span></div></div>';
     }).join('');
     var done = already.length ? '<div class="sheet-section">Already final</div><div class="fg-done">' + already.map(function (c) {
       return '<div class="fg-row is-final"><span class="row-title">' + esc(c.name) + '</span>' + gradeHTML(c, result(c), 'is-final fg-final') + '</div>';
@@ -3301,7 +3309,7 @@
           row.classList.toggle('is-bad', !!x.bad);
           row.classList.toggle('is-set', isNum(x.v));
           // A grade with decimals shows what it rounds to under this course's rule: 9.6 → 10.
-          row.querySelector('.fg-fin').textContent = isNum(x.v) && Math.round(x.v) !== x.v ? '→ ' + G.roundFinal(x.v, thr(c)) : '';
+          row.querySelector('.fg-fin').textContent = isNum(x.v) && Math.round(x.v) !== x.v && thr(c) !== 0 ? '→ ' + G.roundFinal(x.v, thr(c)) : '';
           setErr(bd, '');
         });
         inp.addEventListener('keydown', function (e) {
@@ -3609,7 +3617,8 @@
     } else if (s.step === 3) {
       h += progress(3) + '<h2>How grades round</h2><p class="setup-lede">The default for new courses. You can set a different rule for any professor.</p>' +
         '<button class="choice' + (s.threshold === 5 ? ' is-on' : '') + '" data-act="setup-rule" data-val="5"><b>Round up from .5</b><small>8.5 becomes 9, 9.49 stays 9, 9.5 becomes 10</small></button>' +
-        '<button class="choice' + (s.threshold === 6 ? ' is-on' : '') + '" data-act="setup-rule" data-val="6"><b>Round up from .6</b><small>8.6 becomes 9, 8.5 stays 8</small></button>' + setupFoot('Add your first term');
+        '<button class="choice' + (s.threshold === 6 ? ' is-on' : '') + '" data-act="setup-rule" data-val="6"><b>Round up from .6</b><small>8.6 becomes 9, 8.5 stays 8</small></button>' +
+        '<button class="choice' + (s.threshold === 0 ? ' is-on' : '') + '" data-act="setup-rule" data-val="0"><b>No rounding</b><small>8.76 stays 8.76</small></button>' + setupFoot('Add your first term');
     }
     h += '</div>';
     el.innerHTML = h;

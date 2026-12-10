@@ -50,7 +50,7 @@
     return {
       totalCourses: null,      // optional: only needed for whole-degree predictions
       passingGrade: 6,
-      defaultThreshold: 5,     // 5 = round up from .5, 6 = round up from .6
+      defaultThreshold: 5,     // 5 = round up from .5, 6 = round up from .6, 0 = no rounding
       futureAssumed: null,     // null = use the Goal tier
       tiers: defaultTiers()
     };
@@ -180,7 +180,7 @@
       termId: termIds.indexOf(c.termId) >= 0 ? c.termId : null,
       name: str(c.name, 'Course'),
       professor: str(c.professor),
-      rounding: { threshold: r.threshold === 6 ? 6 : (r.threshold === 5 ? 5 : defaultThreshold), unconfirmed: r.unconfirmed === true },
+      rounding: { threshold: r.threshold === 6 || r.threshold === 5 || r.threshold === 0 ? r.threshold : defaultThreshold, unconfirmed: r.unconfirmed === true },
       mode: mode,
       counts: c.counts !== false,
       done: c.done === true,
@@ -218,7 +218,7 @@
     var settings = {
       totalCourses: isNum(s.totalCourses) && s.totalCourses > 0 ? Math.round(s.totalCourses) : null,
       passingGrade: isNum(s.passingGrade) ? s.passingGrade : base.passingGrade,
-      defaultThreshold: s.defaultThreshold === 6 ? 6 : 5,
+      defaultThreshold: s.defaultThreshold === 6 ? 6 : s.defaultThreshold === 0 ? 0 : 5,
       futureAssumed: numOrNull(s.futureAssumed),
       tiers: tiers
     };

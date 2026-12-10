@@ -16,15 +16,18 @@
 
   // ---------- rounding ----------
 
-  // threshold is in tenths: 5 = round up from .5 (default), 6 = round up from .6.
-  function normThreshold(t) { return t === 6 ? 6 : 5; }
+  // threshold is in tenths: 5 = round up from .5 (default), 6 = round up from .6,
+  // 0 = no rounding (the final is the grade itself, cut to two decimals: 8.768 -> 8.76).
+  function normThreshold(t) { return t === 6 ? 6 : t === 0 ? 0 : 5; }
 
-  // Raw grade (full precision) -> integer final grade. Works on scaled integers so a
-  // value like 8.4999999999 (floating-point noise for 8.5) still counts as 8.5.
+  // Raw grade (full precision) -> final grade: a whole number, or with no rounding the
+  // grade cut to two decimals. Works on scaled integers so a value like 8.4999999999
+  // (floating-point noise for 8.5) still counts as 8.5.
   function roundFinal(raw, threshold) {
     if (!isNum(raw)) return null;
     var t = normThreshold(threshold);
     var s = Math.round(clamp(raw, 0, 10) * SCALE);
+    if (t === 0) return Math.floor(s / (SCALE / 100)) / 100;
     var base = Math.floor(s / SCALE);
     var rem = s - base * SCALE;
     return Math.min(10, base + (rem >= t * (SCALE / 10) ? 1 : 0));
@@ -33,6 +36,7 @@
   // Lowest raw grade that rounds to `final`: F - 1 + t (8.5 for a 9 under the .5 rule).
   function minRawFor(final, threshold) {
     if (final <= 0) return 0;
+    if (normThreshold(threshold) === 0) return final;
     return (final * 10 - 10 + normThreshold(threshold)) / 10;
   }
 
@@ -40,6 +44,7 @@
   // (9.4975 shows as 9.4975, not "9.50", because it rounds to 9).
   function fmtRaw(raw, threshold) {
     if (!isNum(raw)) return '–';
+    if (normThreshold(threshold) === 0) return roundFinal(raw, 0).toFixed(2);
     var fin = roundFinal(raw, threshold);
     for (var d = 2; d <= 4; d++) {
       var s = raw.toFixed(d);
@@ -54,6 +59,15 @@
     if (!isNum(x)) return '–';
     return (Math.floor(x * 100 + EPS * 100) / 100).toFixed(2);
   }
+
+  // A final grade as text: "9", or with no rounding two decimals like every grade: "8.76", "9.50".
+  function fmtFinal(f) {
+    if (!isNum(f)) return '–';
+    return Math.abs(f - Math.round(f)) < 1e-9 ? String(Math.round(f)) : f.toFixed(2);
+  }
+
+  // The whole grade a final reaches: itself when rounded, 8 for an unrounded 8.76.
+  function wholeOf(f) { return isNum(f) ? Math.floor(f + EPS) : f; }
 
   function fmtNum(x, maxDecimals) {
     if (!isNum(x)) return '–';
@@ -74,6 +88,7 @@
     var t = r.threshold;
     out.final = r.final;
     var raw = r.raw;
+    if (t === 0) return out;
     var whole = function (x) { return Math.abs(x - Math.round(x)) < 1e-9; };
     if (course && isNum(course.posted) && whole(course.posted)) {
       raw = isNum(r.itemsRaw) && roundFinal(r.itemsRaw, t) === r.final ? r.itemsRaw : null;
@@ -87,7 +102,7 @@
   function shownGradeText(course, r) {
     var g = shownGrade(course, r);
     if (!isNum(g.final)) return '–';
-    return (g.rawText ? g.rawText + ' → ' : '') + g.final;
+    return (g.rawText ? g.rawText + ' → ' : '') + fmtFinal(g.final);
   }
 
   // ---------- input parsing ----------
@@ -395,8 +410,9 @@
   // if it's already a 10), and the floor: what's already locked in, or the passing grade.
   function neededTargets(res, passingGrade) {
     var pass = Math.max(1, Math.ceil((isNum(passingGrade) ? passingGrade : 6) - EPS));
-    var E = isNum(res.expectedFinal) ? res.expectedFinal : (isNum(res.bestFinal) ? res.bestFinal : 10);
-    var floor = isNum(res.worstFinal) && res.worstFinal >= pass ? res.worstFinal : pass;
+    // Targets are whole grades: with no rounding, an expected 8.76 aims at 8 and 9.
+    var E = wholeOf(isNum(res.expectedFinal) ? res.expectedFinal : (isNum(res.bestFinal) ? res.bestFinal : 10));
+    var floor = isNum(res.worstFinal) && wholeOf(res.worstFinal) >= pass ? wholeOf(res.worstFinal) : pass;
     var seen = {}, out = [];
     [E, E < 10 ? E + 1 : E - 1, floor].forEach(function (f) {
       if (f > 0 && f <= 10 && !seen[f]) { seen[f] = true; out.push(f); }
@@ -561,7 +577,7 @@
     var bestAll = tops.filter(function (x) { return (isNum(x.raw) ? x.raw : -1) >= topRaw - EPS; });
     var best = bestAll[0];
     var buckets = { 10: 0, 9: 0, 8: 0, 7: 0, 6: 0 };
-    rows.forEach(function (x) { buckets[x.final >= 10 ? 10 : x.final <= 6 ? 6 : x.final]++; });
+    rows.forEach(function (x) { var f = wholeOf(x.final); buckets[f >= 10 ? 10 : f <= 6 ? 6 : f]++; });
     return {
       average: termSum / rows.length,
       count: rows.length,
@@ -659,6 +675,8 @@
     roundFinal: roundFinal,
     minRawFor: minRawFor,
     fmtRaw: fmtRaw,
+    fmtFinal: fmtFinal,
+    wholeOf: wholeOf,
     shownGrade: shownGrade,
     shownGradeText: shownGradeText,
     fmtAvg: fmtAvg,

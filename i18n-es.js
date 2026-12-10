@@ -157,7 +157,8 @@
     'Already finished': 'Ya terminada', 'You have the final grade': 'Ya tienes la calificación final',
     '10, or 9.47 if it has decimals': '10, o 9.47 si tiene decimales',
     'As the school posted it. Counts toward your official average.': 'Tal como la publicó la escuela. Cuenta para tu promedio oficial.',
-    'Rounding rule': 'Regla de redondeo', 'From .5': 'Desde .5', 'From .6': 'Desde .6',
+    'Rounding rule': 'Regla de redondeo', 'From .5': 'Desde .5', 'From .6': 'Desde .6', 'None': 'Ninguno', 'Off': 'No',
+    '8.76 stays 8.76. Nothing is rounded.': '8.76 queda en 8.76. No se redondea nada.', 'No rounding': 'Sin redondeo', '8.76 stays 8.76': '8.76 queda en 8.76',
     '8.5 becomes 9, and 9.49 stays 9.': '8.5 sube a 9, y 9.49 queda en 9.', '8.6 becomes 9, and 8.5 stays 8.': '8.6 sube a 9, y 8.5 queda en 8.',
     'How it’s graded': 'Cómo se califica', 'Weighted': 'Por pesos', 'Categories and weights': 'Categorías y pesos',
     'Category': 'Categoría', 'Weight %': 'Peso %', 'You can add items to each category now or later.': 'Puedes agregar elementos a cada categoría ahora o después.',
@@ -331,6 +332,7 @@
   P(/^Equal \(([\d.]+)\)$/, 'Igual ($1)');
   P(/^That’s ([\d.]+) out of 10\.$/, 'Eso es $1 sobre 10.');
   P(/^([\d.]+) rounds to (\d+) in your official average\.$/, '$1 se redondea a $2 en tu promedio oficial.');
+  P(/^Counts as ([\d.]+) in your official average\.$/, 'Cuenta como $1 en tu promedio oficial.');
   P(/^Exam (\d+)$/, 'Examen $1');
   P(/^(Jan–May|Aug–Dec|Jun–Jul) (\d{4})$/, function (m, a, y) { return { 'Jan–May': 'Ene–May', 'Aug–Dec': 'Ago–Dic', 'Jun–Jul': 'Jun–Jul' }[a] + ' ' + y; });
   P(/^Item (\d+)$/, 'Elemento $1');
@@ -421,6 +423,7 @@
   P(/^What-if ([\d.]+)$/, 'De prueba $1');
   P(/^The rest counts at ([\d.]+), your expected grade\.$/, 'Lo demás cuenta en $1, tu calificación esperada.');
   P(/^The rounded final is (\d+) either way\.$/, 'La final redondeada es $1 de cualquier forma.');
+  P(/^The final is ([\d.]+) either way\.$/, 'La final es $1 de cualquier forma.');
   P(/^The rounded final changes: (\d+) with the best guess, (\d+) with the alternative\.$/, 'La final redondeada cambia: $1 con la mejor estimación, $2 con la alternativa.');
   P(/^(The expected final|Your grade so far) is below the passing grade of ([\d.]+)\.$/, function (m, who, v) {
     return (who === 'The expected final' ? 'La final esperada' : 'Tu calificación hasta ahora') + ' está por debajo de la aprobatoria de ' + v + '.';
@@ -511,6 +514,7 @@
   [
     [/^Edited (.+)$/, function (m, d) { return 'Editada el ' + d; }],
     [/^The rounded final is (\d+) now, (\d+) with option B\.$/, 'La final redondeada es $1 ahora y $2 con la opción B.'],
+    [/^The final is ([\d.]+) now, ([\d.]+) with option B\.$/, 'La final es $1 ahora y $2 con la opción B.'],
     [/^Now in (.+)$/, 'Ahora en $1'],
     [/^Goes in (.+)$/, 'Va en $1'],
     [/^(\d+) of (\d+) used$/, '$1 de $2 usadas'],
@@ -518,7 +522,7 @@
     [/^of (\d+)$/, 'de $1'],
     [/^(\d+) left$/, 'Te quedan $1'],
     [/^Over the limit by (\d+)$/, 'Te pasaste por $1'],
-    [/^(\d+) with an? (\d+)$/, '$1 con $2'],
+    [/^(\d+) with an? ([\d.]+)$/, '$1 con $2'],
     [/^Absence added · (\d+) of (\d+)$/, 'Falta agregada · $1 de $2'],
     [/^Absence added · (\d+) so far$/, 'Falta agregada · $1 hasta ahora'],
     [/^(\d+) grades?, oldest to newest$/, function (m, n) { return n + ' ' + (n === '1' ? 'calificación' : 'calificaciones') + ', de la más vieja a la más nueva'; }],

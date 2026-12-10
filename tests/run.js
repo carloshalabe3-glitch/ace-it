@@ -498,6 +498,49 @@ test('Spanish: example term dates', function () {
   I18N.setLang('en');
 });
 
+console.log('No rounding');
+test('no rounding: the final is the grade, cut to two decimals', function () {
+  eq(G.roundFinal(8.768, 0), 8.76); eq(G.roundFinal(9.5, 0), 9.5); eq(G.roundFinal(10, 0), 10);
+  eq(G.roundFinal(0.29, 0), 0.29); eq(G.roundFinal(8.4999999999, 0), 8.5);
+  eq(G.minRawFor(9, 0), 9); eq(G.fmtRaw(9.625, 0), '9.62');
+  eq(G.fmtFinal(8.76), '8.76'); eq(G.fmtFinal(9.5), '9.50'); eq(G.fmtFinal(10), '10'); eq(G.fmtFinal(9.3), '9.30');
+});
+test('no rounding: a course shows just its grade, no arrow', function () {
+  var c = course([cat('a', 60, [item('x', 8.5)]), cat('b', 40, [item('y', 9.15)])], { rounding: { threshold: 0 } });
+  var r = G.computeCourse(c);
+  near(r.final, 8.76); eq(r.threshold, 0);
+  var g = G.shownGrade(c, r);
+  eq(g.raw, null); eq(G.shownGradeText(c, r), '8.76');
+  var p = course([], { rounding: { threshold: 0 }, posted: 9.5, done: true });
+  eq(G.shownGradeText(p, G.computeCourse(p)), '9.50');
+});
+test('no rounding: averages, chart columns and targets use the grade as is', function () {
+  var mk = function (g, t) { return course([cat('a', 100, [item('x', g)])], { rounding: { threshold: t }, done: true, counts: true }); };
+  var data = { settings: Store.defaultSettings(), terms: [{ id: 't1', order: 1 }], courses: [mk(8.76, 0), mk(9.5, 0), mk(8.5, 5)] };
+  var s = G.summarize(data);
+  near(s.official, (8.76 + 9.5 + 9) / 3);
+  var rc = G.termRecap(data, 't1');
+  eq(rc.buckets[8], 1); eq(rc.buckets[9], 2); eq(rc.roundedUp, 1);
+  eq(G.neededTargets({ expectedFinal: 8.76, bestFinal: 9.4, worstFinal: 7.2 }, 6).join(','), '9,8,7');
+});
+test('no rounding: kept on save, for a course and as the default', function () {
+  var d = Store.freshData(); d.settings.defaultThreshold = 0;
+  d.terms = [{ id: 't1', name: 'T', order: 1 }];
+  d.courses = [{ id: 'a', termId: 't1', name: 'A', rounding: { threshold: 0 } }, { id: 'b', termId: 't1', name: 'B' }];
+  var n = Store.normalize(d);
+  eq(n.settings.defaultThreshold, 0); eq(n.courses[0].rounding.threshold, 0); eq(n.courses[1].rounding.threshold, 0);
+});
+test('Spanish: no rounding', function () {
+  I18N.setLang('es');
+  eq(I18N.tr('No rounding'), 'Sin redondeo'); eq(I18N.tr('None'), 'Ninguno'); eq(I18N.tr('Off'), 'No');
+  eq(I18N.tr('8.76 stays 8.76. Nothing is rounded.'), '8.76 queda en 8.76. No se redondea nada.');
+  eq(I18N.tr('Counts as 8.76 in your official average.'), 'Cuenta como 8.76 en tu promedio oficial.');
+  eq(I18N.tr('The final is 8.76 either way.'), 'La final es 8.76 de cualquier forma.');
+  eq(I18N.tr('The final is 8.76 now, 9.1 with option B.'), 'La final es 8.76 ahora y 9.1 con la opción B.');
+  eq(I18N.tr('2 with a 9.5'), '2 con 9.5');
+  I18N.setLang('en');
+});
+
 var privateTests = path.join(__dirname, '..', '..', 'ace-it-private', 'seed.test.js');
 if (fs.existsSync(privateTests)) {
   console.log('Your data (private, outside the repo)');
