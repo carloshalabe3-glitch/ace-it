@@ -348,7 +348,7 @@ button.row:active { background: var(--surface-2); }
 .row-chev { width: 16px; height: 16px; color: var(--ink-mute); flex-shrink: 0; stroke-width: 2.4; }
 .row-value { font-variant-numeric: tabular-nums; color: var(--ink-soft); white-space: nowrap; }
 /* Course names can be long: show all of it on more lines. */
-.row-course .row-title { white-space: normal; overflow-wrap: break-word; }
+.row-course .row-title, .row-item .row-title, .up-row .row-title, .wi-course-top .row-title { white-space: normal; overflow-wrap: break-word; }
 .row.is-pending .row-title { color: var(--ink-soft); }
 
 .chip {

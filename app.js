@@ -2215,7 +2215,7 @@
           right = (isNum(it.points) && isNum(it.max) ? '<span class="row-value">' + G.fmtNum(it.points) + '/' + G.fmtNum(it.max) + '</span>' : '') +
             '<span class="score">' + entry.score.toFixed(2) + '</span>';
         } else right = it.done ? '<span class="chip chip-pg">Pending grade</span>' : chip('Pending');
-        h += '<button class="row' + (it.status === 'graded' ? '' : ' is-pending') + '" data-act="edit-item" data-id="' + it.id + '"><span class="row-main"><span class="row-title">' + esc(it.name) + '</span>' +
+        h += '<button class="row row-item' + (it.status === 'graded' ? '' : ' is-pending') + '" data-act="edit-item" data-id="' + it.id + '"><span class="row-main"><span class="row-title">' + esc(it.name) + '</span>' +
           '<span class="row-sub">' + sub.join(' · ') + adjChips + '</span></span><span class="row-end">' + right + '</span></button>';
       });
       h += '<button class="add-row" data-act="add-item" data-cat="' + g.id + '"><svg><use href="#sym-plus"/></svg>Add to ' + esc(g.name) + '</button></section>';
