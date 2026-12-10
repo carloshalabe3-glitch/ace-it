@@ -346,7 +346,9 @@ button.row:active { background: var(--surface-2); }
 .row-sub { font-size: 0.8rem; color: var(--ink-soft); margin-top: 0.1rem; display: flex; flex-wrap: wrap; gap: 0.3rem 0.4rem; align-items: center; }
 .row-end { flex-shrink: 0; text-align: right; display: flex; align-items: center; gap: 0.35rem; }
 .row-chev { width: 16px; height: 16px; color: var(--ink-mute); flex-shrink: 0; stroke-width: 2.4; }
-.row-value { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.row-value { font-variant-numeric: tabular-nums; color: var(--ink-soft); white-space: nowrap; }
+/* Course names can be long: show all of it on more lines. */
+.row-course .row-title { white-space: normal; overflow-wrap: break-word; }
 .row.is-pending .row-title { color: var(--ink-soft); }
 
 .chip {
@@ -567,6 +569,10 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 /* An empty date box on iOS is wider than the screen unless it's told not to be. */
 .field input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left; }
 .field input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+/* A date written in the app's language over the box (see dateInLang in app.js). */
+.date-box { position: relative; display: block; }
+.date-box.has-date input[type="date"] { color: transparent; -webkit-text-fill-color: transparent; }
+.date-text { position: absolute; left: 0.9rem; right: 0.9rem; top: 50%; transform: translateY(-50%); font-size: 1.0625rem; color: var(--ink); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .field textarea { resize: none; line-height: 1.45; }
 /* iOS menus show an up-and-down chevron, not a ▼. */
 .field select, .alt-pick { -webkit-appearance: none; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 18' fill='none' stroke='%239A9091' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7l3-3 3 3M3 11l3 3 3-3'/%3E%3C/svg%3E"); background-position: right 0.85rem center; background-size: 10px 15px; background-repeat: no-repeat; padding-right: 2.2rem; }
@@ -873,7 +879,7 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .gb-row + .gb-row::before { content: ''; position: absolute; left: 0.7rem; right: 0.7rem; top: 0; height: 1px; background: var(--line); transform: scaleY(0.5); }
 .gb-row:active { background: var(--surface-2); }
 .gb-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.gb-name .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gb-name .row-title { white-space: normal; overflow-wrap: break-word; }
 .gb-name small { color: var(--ink-soft); font-size: 0.78rem; margin-top: 0.1rem; }
 .gb-row .pair { font-size: 0.95rem; flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) { .gb-pop, .gb-pop.is-open { transition: opacity 120ms; transform: none; } }
@@ -1200,3 +1206,4 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
   .sheet-handle { visibility: hidden; height: 0; margin-bottom: 0.4rem; }
   .sheet-actions { bottom: -1.25rem; }
 }
+.nowrap { white-space: nowrap; }

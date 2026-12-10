@@ -332,6 +332,7 @@
   P(/^That’s ([\d.]+) out of 10\.$/, 'Eso es $1 sobre 10.');
   P(/^([\d.]+) rounds to (\d+) in your official average\.$/, '$1 se redondea a $2 en tu promedio oficial.');
   P(/^Exam (\d+)$/, 'Examen $1');
+  P(/^(Jan–May|Aug–Dec|Jun–Jul) (\d{4})$/, function (m, a, y) { return { 'Jan–May': 'Ene–May', 'Aug–Dec': 'Ago–Dic', 'Jun–Jul': 'Jun–Jul' }[a] + ' ' + y; });
   P(/^Item (\d+)$/, 'Elemento $1');
   P(/^Give (.+) a weight\.$/, function (m, a) { return 'Ponle peso a ' + a + '.'; });
   P(/^Give (.+) a weight from 0 to 100\.$/, function (m, a) { return 'Ponle a ' + a + ' un peso de 0 a 100.'; });
@@ -376,7 +377,7 @@
   P(/^(\d+) future courses? average$/, function (m, n) { return 'Promedio de ' + n + ' ' + pl(n, 'materia futura', 'materias futuras'); });
   P(/^What if · ([\d.–-]+)$/, '¿Y si…? · $1');
   P(/^(.+) final grade$/, function (m, a) { return 'Calificación final de ' + a; });
-  P(/^Now (.+)$/, function (m, a) { return 'Ahora ' + a; });
+  P(/^Now (.+)$/, function (m, a) { return 'Ahora ' + I.tr(a); });
   P(/^After (.+): ([\d.]+)( \(projected\))?( · term average ([\d.]+))?$/, function (m, t, v, p, x, ta) { return 'Después de ' + I.tr(t) + ': ' + v + (p ? ' (proyectado)' : '') + (ta ? ' · promedio del periodo ' + ta : ''); });
   P(/^(\d+|6 or less): (.+)$/, function (m, a, names) { return I.tr(a) + ': ' + names; });
   P(/^Last backup: today$/, 'Último respaldo: hoy');
@@ -401,8 +402,13 @@
       'Punto hueco y línea punteada: incluye materias en curso. Las líneas grises son tus metas. Toca un punto para ver detalles.',
     'Gray lines are your goals. Tap a dot for details.': 'Las líneas grises son tus metas. Toca un punto para ver detalles.',
     'keeps your grades on this iPhone only. No account, no cloud.': 'guarda tus calificaciones solo en este iPhone. Sin cuenta, sin nube.',
-    'all 9s ok': 'puros 9 bien'
+    'all 9s ok': 'puros 9 bien', 'then needs': 'luego necesita',
+    'Exams 60 / Homework 40': 'Exámenes 60 / Tareas 40'
   });
+  P(/^short by (\d+) points?$/, function (m, n) { return pl(n, 'falta ', 'faltan ') + n + ' ' + pl(n, 'punto', 'puntos'); });
+  P(/^then needs ([\d.]+)$/, 'luego necesita $1');
+  P(/^My average \(([\d.]+)\)$/, 'Mi promedio ($1)');
+  P(/^Assumed \(([\d.]+)\)$/, 'Supuesta ($1)');
   P(/^· (.+)$/, function (m, a) { return '· ' + I.tr(a); });
   P(/^alt ([\d.]+%?)$/, 'alt. $1');
   P(/^(\d+) planned$/, '$1 planeadas');
@@ -520,6 +526,7 @@
     [/^(.+) · done$/, function (m, a) { return a + ' · hecho'; }],
     [/^(Expected|Final|Projected|Cumulative) stays$/, function (m, w) { return { Expected: 'Esperada', Final: 'Final', Projected: 'Proyectado', Cumulative: 'Acumulado' }[w] + ' igual'; }],
     [/^Category for (.+)$/, 'Categoría para $1'],
+    [/^Remove category (\d+)$/, 'Quitar categoría $1'],
     [/^Remove ([^?]+)$/, 'Quitar $1'],
     [/^Total ([\d.]+)%$/, 'Total $1%']
   ].reverse().forEach(function (p) { I.ES_PATTERNS.unshift(p); });

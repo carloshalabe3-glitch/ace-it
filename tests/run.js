@@ -468,6 +468,36 @@ test('names the person typed are never translated', function () {
   I18N.setLang('en');
 });
 
+test('item name suggestions: one of a category, in Spanish and English', function () {
+  var es = { 'Parciales': 'Parcial', 'Exámenes parciales': 'Examen parcial', 'Actividades': 'Actividad', 'Tareas': 'Tarea',
+    'Tareas de los viernes': 'Tarea de los viernes', 'Entregables': 'Entregable', 'Reportes': 'Reporte', 'Evaluaciones': 'Evaluación',
+    'Quizzes': 'Quiz', 'Clases': 'Clase', 'Controles': 'Control', 'Análisis de casos': 'Análisis de casos', 'Participación': 'Participación',
+    'Puntos extras': 'Punto extra', 'EXÁMENES': 'EXAMEN',
+    // English names in a Spanish app
+    'Exams': 'Exam', 'Final exams': 'Final exam', 'Activities': 'Activity', 'Classes': 'Class', 'Labs': 'Lab', 'Project': 'Project' };
+  Object.keys(es).forEach(function (k) { eq(I18N.singular(k, 'es'), es[k]); });
+  var en = { 'Exams': 'Exam', 'Quizzes': 'Quiz', 'Activities': 'Activity', 'Classes': 'Class', 'Final exams': 'Final exam',
+    'Homework': 'Homework', 'Analysis': 'Analysis', 'Bonus': 'Bonus', 'Exercises': 'Exercise', 'Midterms': 'Midterm',
+    'Rules': 'Rule', 'Sources': 'Source', 'Slides': 'Slide', 'Tareas': 'Tarea' };
+  Object.keys(en).forEach(function (k) { eq(I18N.singular(k, 'en'), en[k]); });
+});
+test('Spanish: What if goals, expected grade, categories, gauge tip', function () {
+  I18N.setLang('es');
+  eq(I18N.tr('short by 3 points'), 'faltan 3 puntos'); eq(I18N.tr('short by 1 point'), 'falta 1 punto');
+  eq(I18N.tr('then needs'), 'luego necesita'); eq(I18N.tr('then needs 9.50 · all 9s ok'), 'luego necesita 9.50 · puros 9 bien');
+  eq(I18N.tr('My average (9.69)'), 'Mi promedio (9.69)'); eq(I18N.tr('Assumed (9)'), 'Supuesta (9)');
+  eq(I18N.tr('Exams 60 / Homework 40'), 'Exámenes 60 / Tareas 40');
+  eq(I18N.tr('Now 9.80 · projected 9.75 · can finish 9.1–9.8'), 'Ahora 9.80 · proyectado 9.75 · puedes terminar entre 9.1 y 9.8');
+  eq(I18N.tr('Now in Semester 2'), 'Ahora en Semester 2');
+  eq(I18N.tr('Remove category 2'), 'Quitar categoría 2'); eq(I18N.tr('Remove Exams'), 'Quitar Exams');
+  I18N.setLang('en');
+});
+test('Spanish: example term dates', function () {
+  I18N.setLang('es');
+  eq(I18N.tr('Jan–May 2027'), 'Ene–May 2027'); eq(I18N.tr('Aug–Dec 2026'), 'Ago–Dic 2026'); eq(I18N.tr('Jun–Jul 2027'), 'Jun–Jul 2027');
+  I18N.setLang('en');
+});
+
 var privateTests = path.join(__dirname, '..', '..', 'ace-it-private', 'seed.test.js');
 if (fs.existsSync(privateTests)) {
   console.log('Your data (private, outside the repo)');

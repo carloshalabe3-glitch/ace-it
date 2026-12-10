@@ -377,6 +377,12 @@
     return out.join('');
   }
 
+  // A course name that may wrap onto more lines: the note icon stays with the last word.
+  function nameWithNoteHTML(c) {
+    if (!c.note) return esc(c.name);
+    var name = String(c.name), cut = name.lastIndexOf(' ') + 1;
+    return esc(name.slice(0, cut)) + '<span class="nowrap">' + esc(name.slice(cut)) + icon('note', 'row-note') + '</span>';
+  }
   function courseRowHTML(c, sub) {
     var r = result(c);
     var t = thr(c);
@@ -384,8 +390,8 @@
     var subParts = [];
     if (sub) subParts.push('<span>' + esc(sub) + '</span>');
     var chips = courseChips(c, r);
-    return '<button class="row" data-act="open-course" data-id="' + c.id + '" data-morph-id="c:' + c.id + '">' +
-      '<span class="row-main"><span class="row-title">' + esc(c.name) + (c.note ? icon('note', 'row-note') : '') + '</span>' +
+    return '<button class="row row-course" data-act="open-course" data-id="' + c.id + '" data-morph-id="c:' + c.id + '">' +
+      '<span class="row-main"><span class="row-title" translate="no">' + nameWithNoteHTML(c) + '</span>' +
       ((subParts.length || chips) ? '<span class="row-sub">' + subParts.join('') + chips + '</span>' : '') + '</span>' +
       '<span class="row-end">' + right + icon('chev', 'row-chev') + '</span></button>';
   }
@@ -1476,9 +1482,13 @@
     var col = chart.querySelector('.c-col[data-col="' + key + '"]');
     if (col) col.classList.add('is-picked');
 
-    // Above the bar when it fits on screen, otherwise below the chart.
+    // Above the column's whole tap area when it fits on screen, otherwise below the chart, so
+    // the card never opens under the finger that tapped (see gradePopAt). It still grows out
+    // of the bar's top.
+    gradePopAt = Date.now();
     var cr = chart.getBoundingClientRect();
     var bar = (col && col.querySelector('.c-bar') || hit).getBoundingClientRect();
+    var tapTop = Math.min(bar.top, hit.getBoundingClientRect().top);
     var w = Math.min(272, cr.width);
     pop.style.width = w + 'px';
     var cx = bar.left + bar.width / 2 - cr.left;
@@ -1486,10 +1496,10 @@
     pop.style.left = left + 'px';
     var h = pop.offsetHeight;
     var topSafe = 70;
-    var above = bar.top - h - 10 >= topSafe;
+    var above = tapTop - h - 10 >= topSafe;
     if (above) {
-      pop.style.top = (bar.top - cr.top - h - 10) + 'px';
-      pop.style.transformOrigin = (cx - left) + 'px calc(100% + 10px)';
+      pop.style.top = (tapTop - cr.top - h - 10) + 'px';
+      pop.style.transformOrigin = (cx - left) + 'px ' + (h + 10 + bar.top - tapTop) + 'px';
     } else {
       pop.style.top = (cr.height + 6) + 'px';
       pop.style.transformOrigin = (cx - left) + 'px -' + (cr.bottom - bar.top + 6) + 'px';
@@ -1507,6 +1517,9 @@
   // finger lifts: a quick tap and a press-and-hold both work. A finger that moved (a scroll)
   // doesn't count.
   var gradeBarLiftAt = 0;
+  // When the card opened. On iPhone the tap's own click arrives right after the finger lifts,
+  // at the same spot; a course row must not take it as a tap of its own.
+  var gradePopAt = 0;
   function wireGradeBars() {
     var down = null;
     document.addEventListener('pointerdown', function (e) {
@@ -2375,6 +2388,28 @@
   // Sheets
   // ================================================================
 
+  // iOS writes a date box's text in the iPhone's language ("7 Dec 2026"), whatever the page's
+  // language is. In Spanish the box's own text is hidden and the date is written over it in
+  // Spanish ("7 dic 2026"); tapping still opens the iPhone's date picker.
+  function dateInLang(inp) {
+    var box = document.createElement('span');
+    box.className = 'date-box';
+    inp.parentNode.insertBefore(box, inp);
+    box.appendChild(inp);
+    var txt = document.createElement('span');
+    txt.className = 'date-text';
+    txt.setAttribute('aria-hidden', 'true');
+    txt.setAttribute('translate', 'no');
+    box.appendChild(txt);
+    function show() {
+      var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(inp.value);
+      txt.textContent = m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+      box.classList.toggle('has-date', !!m);
+    }
+    inp.addEventListener('input', show);
+    inp.addEventListener('change', show);
+    show();
+  }
   function openSheet(html, setup) {
     hideImpact();
     var bd = document.createElement('div');
@@ -2387,6 +2422,7 @@
     void bd.offsetWidth;
     bd.classList.add('is-open');
     if (setup) setup(bd);
+    if (I.getLang() !== 'en') bd.querySelectorAll('.field input[type="date"]').forEach(dateInLang);
     if (!bd._acts.cancel) bd._acts.cancel = function () { closeSheet(bd); };
     return bd;
   }
@@ -2468,13 +2504,13 @@
 
   function termSheet(term) {
     var isNew = !term;
-    var t = term || { kind: 'semester', number: nextSemesterNumber(), year: new Date().getFullYear(), label: '', dates: '', planned: null };
+    var t = term || { kind: 'semester', number: nextSemesterNumber(), year: upcomingTerm().year, label: '', dates: '', planned: null };
     var html = '<h2>' + (isNew ? 'New term' : 'Edit term') + '</h2>' +
       '<div class="field">' + segHTML('term-kind', [{ val: 'semester', label: 'Semester' }, { val: 'summer', label: 'Summer' }], t.kind) + '</div>' +
       '<div class="field-pair"><div class="field" id="numField"><label for="tNum">Semester</label><select id="tNum">' +
       [1, 2, 3, 4, 5, 6, 7, 8].map(function (n) { return '<option value="' + n + '"' + (t.number === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label for="tYear">Year <span class="opt">optional</span></label><input type="text" inputmode="numeric" id="tYear" value="' + (t.year || '') + '"></div></div>' +
-      '<div class="field"><label for="tDates">Dates <span class="opt">optional</span></label><input type="text" id="tDates" maxlength="40" placeholder="Aug–Dec 2026" value="' + esc(t.dates) + '"></div>' +
+      '<div class="field"><label for="tDates">Dates <span class="opt">optional</span></label><input type="text" id="tDates" maxlength="40" placeholder="' + esc(datesExample(t.kind, t.year)) + '" value="' + esc(t.dates) + '"></div>' +
       '<div class="field"><label for="tLabel">Name <span class="opt">optional</span></label><input type="text" id="tLabel" maxlength="40" placeholder="' + esc(termLabel({ kind: t.kind, number: t.number, year: t.year })) + '" value="' + esc(t.label) + '"></div>' +
       '<div class="field"><label for="tPlanned">Planned courses <span class="opt">optional</span></label><input type="text" inputmode="numeric" id="tPlanned" placeholder="For a future term" value="' + (t.planned || '') + '">' +
       '<p class="field-hint">For terms you haven’t started: how many courses you expect. They count at ' + G.fmtNum(assumed()) + ' in projections until you add them.</p></div>' +
@@ -2487,6 +2523,7 @@
       function syncKind() { q(bd, '#numField').classList.toggle('hidden', kind === 'summer'); refreshPlaceholder(); }
       function refreshPlaceholder() {
         q(bd, '#tLabel').placeholder = termLabel({ kind: kind, number: +val(bd, '#tNum'), year: num(val(bd, '#tYear')) || null });
+        q(bd, '#tDates').placeholder = datesExample(kind, num(val(bd, '#tYear')));
       }
       bd._segs['term-kind'] = function (v) { kind = v; syncKind(); };
       q(bd, '#tNum').addEventListener('change', refreshPlaceholder);
@@ -2522,6 +2559,21 @@
         if (isNew) push('term', target.id);
       };
     });
+  }
+  // The term someone is most likely adding today: the spring term (Jan–May) from November to
+  // April, the fall term (Aug–Dec) from May to October. From November it's next year's spring.
+  function upcomingTerm(now) {
+    now = now || new Date();
+    var m = now.getMonth(), y = now.getFullYear();
+    if (m >= 10) return { spring: true, year: y + 1 };
+    return { spring: m <= 3, year: y };
+  }
+  // Example for the Dates box: months that fit the term, with the year typed in the Year box.
+  function datesExample(kind, year) {
+    var up = upcomingTerm();
+    var y = isNum(year) && year >= 1990 && year <= 2100 ? year : up.year;
+    if (kind === 'summer') return 'Jun–Jul ' + y;
+    return (up.spring ? 'Jan–May ' : 'Aug–Dec ') + y;
   }
   function nextOrder() { return data.terms.reduce(function (m, t) { return Math.max(m, t.order + 1); }, 0); }
   function nextSemesterNumber() {
@@ -3137,6 +3189,11 @@
       q(bd, '#iScore').addEventListener('input', preview);
       q(bd, '#iDate').addEventListener('input', sync);
       q(bd, '#iDate').addEventListener('change', sync);
+      // A new item's suggested name follows the category it goes in.
+      if (isNew && q(bd, '#iCat')) q(bd, '#iCat').addEventListener('change', function () {
+        var g = findCategory(c, val(bd, '#iCat'));
+        if (g) q(bd, '#iName').placeholder = suggestName(g);
+      });
       sync(); preview();
       wireAdjEditor(bd, adj);
       if (isNew) setTimeout(function () { q(bd, '#iName').focus(); }, 350);
@@ -3185,7 +3242,7 @@
     return 'Equal (' + G.fmtNum(each, 2) + ')';
   }
   function suggestName(cat) {
-    var base = cat.name.replace(/s$/i, '').split(/[+\/]/)[0].trim() || 'Item';
+    var base = I.singular(cat.name.split(/[+\/]/)[0]) || 'Item';
     return base + ' ' + (cat.items.length + 1);
   }
 
@@ -3636,6 +3693,7 @@
       openGradePop(el);
     },
     'gb-open': function (el) {
+      if (Date.now() - gradePopAt < 500) return;
       var id = el.dataset.id;
       closeGradePop(true);
       push('course', id, el);

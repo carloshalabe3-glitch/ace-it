@@ -112,8 +112,48 @@
     observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ATTRS });
   }
 
+  // ---------- one of a category: "Parciales" → "Parcial", "Quizzes" → "Quiz" ----------
+  // Used to suggest an item name from the category name the person typed, which can be in
+  // either language whatever the app's language is. Most plurals end the same way in both
+  // ("Tareas", "Exams"); where they differ ("Parciales" vs "Rules", "Luces" vs "Sources")
+  // Spanish rules win in Spanish. Words that are the same in both forms stay as they are.
+  var KEEP = /^(lunes|martes|miércoles|miercoles|jueves|viernes|análisis|analisis|tesis|síntesis|sintesis|crisis|series|virus|campus|bonus)$/i;
+  function matchCase(word, out) { return word === word.toUpperCase() && /[a-z]/i.test(word) ? out.toUpperCase() : out; }
+  function unaccent(s) { return s.replace(/[áéíóú](?=[^áéíóú]*$)/i, function (c) { return { á: 'a', é: 'e', í: 'i', ó: 'o', ú: 'u', Á: 'A', É: 'E', Í: 'I', Ó: 'O', Ú: 'U' }[c]; }); }
+  var V = 'aeiouáéíóú';
+  function singularWord(w, es) {
+    if (w.length < 3 || KEEP.test(w) || /(ss|us|is)$/i.test(w)) return w;
+    if (/^quizz?es$/i.test(w)) return matchCase(w, 'Quiz');
+    if (/iones$/i.test(w)) return w.replace(/iones$/i, function (x) { return matchCase(x, 'ión'); });
+    if (/[^aeiou]ies$/i.test(w)) return w.slice(0, -3) + matchCase(w.slice(-3), 'y');            // Activities
+    if (/(ch|sh|x|ss)es$/i.test(w)) return w.slice(0, -2);                                         // Sketches, Classes
+    if (es && new RegExp('[' + V + '][lrndj]es$', 'i').test(w)) {                                 // Parciales, Exámenes
+      var base = w.slice(0, -2); return /en$/i.test(base) ? unaccent(base) : base;
+    }
+    if (es && new RegExp('[' + V + ']ces$', 'i').test(w)) return w.slice(0, -3) + matchCase(w.slice(-3), 'z');   // Luces
+    if (/s$/i.test(w) && w.length > 3) return w.slice(0, -1);                                      // Tareas, Exams
+    return w;
+  }
+  function singular(name, l) {
+    var words = String(name).trim().split(/\s+/);
+    if (!words[0]) return '';
+    var last = words.length - 1;
+    if ((l || lang) !== 'es') { words[last] = singularWord(words[last], false); return words.join(' '); }
+    // Spanish: the noun comes first and the words describing it follow ("Exámenes parciales"),
+    // so change words from the start until one isn't plural ("Tareas de los viernes").
+    var changed = false;
+    for (var i = 0; i < words.length; i++) {
+      var one = singularWord(words[i], true);
+      if (one === words[i]) break;
+      words[i] = one; changed = true;
+    }
+    // English names in Spanish ("Final exams"): the last word, when it ends like an English plural.
+    if (!changed && last > 0 && new RegExp('[^' + V + 's]s$', 'i').test(words[last])) words[last] = singularWord(words[last], false);
+    return words.join(' ');
+  }
+
   return {
-    LANGS: LANGS, ES: ES, ES_PATTERNS: ES_PATTERNS,
+    LANGS: LANGS, singular: singular, ES: ES, ES_PATTERNS: ES_PATTERNS,
     add: add, pattern: pattern, pl: pl,
     setLang: setLang, getLang: getLang, setUserText: setUserText,
     tr: tr, isTranslatable: isTranslatable, translateTree: translateTree, watch: watch
