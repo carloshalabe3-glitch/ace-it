@@ -1482,13 +1482,12 @@
     var col = chart.querySelector('.c-col[data-col="' + key + '"]');
     if (col) col.classList.add('is-picked');
 
-    // Above the column's whole tap area when it fits on screen, otherwise below the chart, so
-    // the card never opens under the finger that tapped (see gradePopAt). It still grows out
-    // of the bar's top.
+    // Right above the bar when it fits on screen, otherwise below the chart. Over a short bar
+    // the card can open under the finger that tapped: gradePopClick and gradePopAt keep that
+    // tap's own click from opening a course.
     gradePopAt = Date.now();
     var cr = chart.getBoundingClientRect();
     var bar = (col && col.querySelector('.c-bar') || hit).getBoundingClientRect();
-    var tapTop = Math.min(bar.top, hit.getBoundingClientRect().top);
     var w = Math.min(272, cr.width);
     pop.style.width = w + 'px';
     var cx = bar.left + bar.width / 2 - cr.left;
@@ -1496,10 +1495,10 @@
     pop.style.left = left + 'px';
     var h = pop.offsetHeight;
     var topSafe = 70;
-    var above = tapTop - h - 10 >= topSafe;
+    var above = bar.top - h - 10 >= topSafe;
     if (above) {
-      pop.style.top = (tapTop - cr.top - h - 10) + 'px';
-      pop.style.transformOrigin = (cx - left) + 'px ' + (h + 10 + bar.top - tapTop) + 'px';
+      pop.style.top = (bar.top - cr.top - h - 10) + 'px';
+      pop.style.transformOrigin = (cx - left) + 'px calc(100% + 10px)';
     } else {
       pop.style.top = (cr.height + 6) + 'px';
       pop.style.transformOrigin = (cx - left) + 'px -' + (cr.bottom - bar.top + 6) + 'px';
@@ -1520,9 +1519,19 @@
   // When the card opened. On iPhone the tap's own click arrives right after the finger lifts,
   // at the same spot; a course row must not take it as a tap of its own.
   var gradePopAt = 0;
+  // The click that belongs to the touch that opened the card, however late it comes: it lands
+  // on the bar or on the card now under the finger, and must do nothing. The next touch clears
+  // it, so a real tap on a course row always works.
+  var gradePopClick = false;
   function wireGradeBars() {
     var down = null;
+    document.addEventListener('click', function (e) {
+      if (!gradePopClick) return;
+      gradePopClick = false;
+      e.preventDefault(); e.stopPropagation();
+    }, true);
     document.addEventListener('pointerdown', function (e) {
+      gradePopClick = false;
       var hit = e.target.closest && e.target.closest('[data-act="grade-bar"]');
       down = hit ? { el: hit, id: e.pointerId, x: e.clientX, y: e.clientY } : null;
     }, true);
@@ -1534,6 +1543,7 @@
       if (!document.contains(d.el)) return;
       gradeBarLiftAt = Date.now();
       openGradePop(d.el);
+      gradePopClick = !!document.querySelector('.gb-pop:not(.is-leaving)');
     }, true);
   }
 
