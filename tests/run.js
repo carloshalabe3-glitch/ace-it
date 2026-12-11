@@ -402,7 +402,7 @@ test('absence status levels', function () {
   var d = Store.migrate({ schemaVersion: 3, terms: [{ id: 't1' }], courses: [
     { id: 'c1', termId: 't1', name: 'X', mode: 'weighted', categories: [], absences: { limit: 6.4, count: -2 } },
     { id: 'c2', termId: 't1', name: 'Y', mode: 'weighted', categories: [] }] });
-  eq(d.schemaVersion, 4); eq(d.courses[0].absences.limit, 6); eq(d.courses[0].absences.count, 0); eq(d.courses[1].absences, null);
+  eq(d.schemaVersion, Store.SCHEMA_VERSION); eq(d.courses[0].absences.limit, 6); eq(d.courses[0].absences.count, 0); eq(d.courses[1].absences, null);
 });
 test('term recap: only for a finished term; cumulative before and after, best, rounded up', function () {
   var d = { settings: {}, terms: [{ id: 't1', order: 1 }, { id: 't2', order: 2 }], courses: [
@@ -539,6 +539,142 @@ test('Spanish: no rounding', function () {
   eq(I18N.tr('The final is 8.76 now, 9.1 with option B.'), 'La final es 8.76 ahora y 9.1 con la opción B.');
   eq(I18N.tr('2 with a 9.5'), '2 con 9.5');
   I18N.setLang('en');
+});
+
+console.log('Grading systems');
+function withSystem(id, fn) {
+  G.setSystem(typeof id === 'string' ? G.presetGrading(id) : id);
+  try { fn(); } finally { G.setSystem(null); }
+}
+test('systems: Mexico is the default and unknown settings fall back to it', function () {
+  eq(G.system().isMx, true);
+  eq(G.normGrading(null).preset, 'mx');
+  eq(G.normGrading({ worst: 5, best: 5 }).best, 10);
+  eq(G.normGrading({ preset: 'mx', worst: 0, best: 100 }).preset, 'custom');
+});
+test('US: typing percent, points and letters', function () {
+  withSystem('us', function () {
+    near(G.parseScore('92').score, 9.2); near(G.parseScore('92.4%').score, 9.24);
+    near(G.parseScore('46/50').score, 9.2); eq(G.parseScore('46/50').points, 46);
+    near(G.parseScore('a-').score, 9.0); near(G.parseScore('B+').score, 8.7); near(G.parseScore('A−').score, 9.0);
+    eq(G.parseScore('101'), null); eq(G.parseScore('Z'), null);
+  });
+});
+test('US: 89.5% rounds to A− with the .5 rule, stays B+ without rounding', function () {
+  withSystem('us', function () {
+    near(G.roundFinal(8.95, 5), 9.0); eq(G.finalLabel(G.roundFinal(8.95, 5)), 'A−');
+    near(G.roundFinal(8.949, 5), 8.9); eq(G.finalLabel(G.roundFinal(8.95, 0)), 'B+');
+    near(G.roundFinal(8.96, 6), 9.0); near(G.roundFinal(8.95, 6), 8.9);
+    var c = course([cat('a', 100, [item('x', 8.95)])]);
+    eq(G.shownGradeText(c, G.computeCourse(c)), '89.5% → A−');
+    c.rounding.threshold = 0;
+    eq(G.shownGradeText(c, G.computeCourse(c)), '89.50% → B+');
+    var p = course([cat('a', 100, [item('x', 9.5)])], { posted: 9.3, done: true });
+    eq(G.shownGradeText(p, G.computeCourse(p)), 'A');
+  });
+});
+test('US: GPA weighted by credits, goals in grade points', function () {
+  withSystem('us', function () {
+    var d = Store.freshData();
+    d.terms = [{ id: 't1', order: 0 }];
+    d.settings.tiers = [{ id: 'goal', name: 'Goal', target: 3.5 }];
+    d.courses = [
+      { id: 'a', termId: 't1', name: 'A', mode: 'single', posted: 9.5, done: true, credits: 3 },
+      { id: 'b', termId: 't1', name: 'B', mode: 'single', posted: 8.5, done: true, credits: 4 }
+    ];
+    d = Store.normalize(d);
+    var s = G.summarize(d);
+    near(s.official, (4 * 3 + 3 * 4) / 7); eq(G.fmtAvg(s.official), '3.42');
+    eq(s.tiers[0].status, 'out');
+    near(G.termAverage(d, 't1').average, 24 / 7);
+    near(G.termRecap(d, 't1').average, 24 / 7);
+    eq(G.termRecap(d, 't1').bands.map(function (b) { return b.key + b.count; }).join(' '), 'A1 B1 C0 D0 F0');
+    near(G.assumedGrade(d.settings), 9.0);  // goal 3.5 GPA -> A− (3.7) is the lowest letter worth it
+  });
+});
+test('US: what to aim for are letters', function () {
+  withSystem('us', function () {
+    var c = course([cat('a', 50, [item('x', 8.8)]), cat('b', 50, [item('y', null)])]);
+    var r = G.computeCourse(c);
+    var t = G.neededTargets(r, 6).map(G.finalLabel);
+    eq(t.join(' '), 'A− B+ D−');                     // expected 88% (B+), the next letter up, passing
+    near(G.neededForFinal(c, 9.0).average, 9.1);     // 89.5% overall needs 91% on the rest
+    var marks = G.trialMarks(c, {}, c.categories[1].items[0].id, null);
+    eq(marks.length > 3, true);
+    eq(marks.every(function (m) { return G.letterOf(m.final) !== null; }), true);
+  });
+});
+test('percent 0-100: whole percent finals', function () {
+  withSystem('pct', function () {
+    eq(G.fmtFinal(9.2), '92'); eq(G.fmtRaw(9.243, 5), '92.4'); eq(G.fmtRaw(9.2496, 5), '92.496');  // rounds to 92, so 92.5 would mislead
+    near(G.roundFinal(9.25, 5), 9.3); near(G.roundFinal(9.249, 5), 9.2);
+    eq(G.fmtAvg(9.2468), '92.4'); eq(G.fmtScore(8.55), '85.5'); eq(G.fmtNeed(8.501), '85.1');
+    eq(G.bands(6).map(function (b) { return b.label; }).join(' | '), '90–100 | 80–89 | 70–79 | 60–69 | Below 60');
+  });
+});
+test('0-20: whole finals, .5 rule on its own numbers', function () {
+  withSystem('g20', function () {
+    near(G.parseScore('15').score, 7.5); near(G.parseScore('14.5').score, 7.25);
+    near(G.roundFinal(7.25, 5), 7.5); near(G.roundFinal(7.24, 5), 7.0);
+    eq(G.fmtFinal(7.5), '15'); eq(G.fmtRaw(7.24, 5), '14.48');
+    eq(G.neededTargets({ expectedFinal: 7.0, worstFinal: 5.5 }, 5).map(G.fmtFinal).join(' '), '15 14 11');
+  });
+});
+test('Germany 1-6: 1 is best, finals in tenths, rounding goes toward the better grade', function () {
+  withSystem('de', function () {
+    near(G.parseScore('2.3').score, 7.4); near(G.parseScore('1').score, 10); near(G.parseScore('6').score, 0);
+    eq(G.parseScore('0.5'), null);
+    eq(G.fmtFinal(7.4), '2.3');
+    near(G.roundFinal(7.3, 5), 7.4);   // 2.35 -> 2.3
+    near(G.roundFinal(7.28, 5), 7.2);  // 2.36 -> 2.4
+    eq(G.fmtRaw(7.28, 5), '2.36');
+    eq(G.fmtAvg(7.33), '2.34');        // 2.335 cut toward the worse grade
+    near(G.deltaFromScale(0.5), 1);
+    var c = course([cat('a', 100, [item('x', 7.3)])]);
+    eq(G.shownGradeText(c, G.computeCourse(c)), '2.35 → 2.3');
+    var t = G.neededTargets({ expectedFinal: 7.0, worstFinal: 4.0 }, 4);
+    eq(t.map(G.fmtFinal).join(' '), '2.3 2.7 4.0');
+  });
+});
+test('custom: Chile-like 1-7, passing 4', function () {
+  withSystem({ preset: 'custom', worst: 1, best: 7, step: 0.1, dec: 1 }, function () {
+    near(G.parseScore('4').score, 5); eq(G.fmtFinal(G.roundFinal(G.fromScale(5.55), 5)), '5.6');
+    eq(G.bands(5).length, 5);
+  });
+});
+test('saved data: 1.0.1 data becomes schema 5 on Mexico 0-10, nothing else changes', function () {
+  var old = { schemaVersion: 4, onboarded: true, settings: Store.defaultSettings(), terms: [{ id: 't1', order: 0 }],
+    courses: [{ id: 'c1', termId: 't1', name: 'X', mode: 'single', single: { expected: 9 } }], reminders: [] };
+  var d = Store.migrate(old);
+  eq(d.schemaVersion, 5); eq(d.grading.preset, 'mx'); eq('credits' in d.courses[0], false);
+  var back = Store.forOlder(d);
+  eq(back.schemaVersion, 4); eq('grading' in back, false);
+  eq(JSON.stringify(Store.normalize(back).courses), JSON.stringify(d.courses));
+  eq(JSON.parse(Store.exportBackup(d)).schemaVersion, 4);
+});
+test('saved data: credits and another system need 1.1', function () {
+  var d = Store.freshData();
+  d.grading = G.presetGrading('us');
+  d.terms = [{ id: 't1', order: 0 }];
+  d.courses = [{ id: 'c1', termId: 't1', name: 'X', credits: 4 }, { id: 'c2', termId: 't1', name: 'Y', credits: -1 }];
+  d = Store.normalize(d);
+  eq(d.courses[0].credits, 4); eq('credits' in d.courses[1], false);
+  eq(d.grading.preset, 'us'); eq(d.grading.letters.length, 12); eq(d.grading.gpa, true);
+  eq(Store.forOlder(d), null);
+  var b = JSON.parse(Store.exportBackup(d));
+  eq(b.schemaVersion, 5);
+  var r = Store.parseBackup(JSON.stringify(b));
+  eq(r.grading.preset, 'us'); eq(r.courses[0].credits, 4);
+  d.grading = G.presetGrading('mx');
+  eq(Store.forOlder(d), null);  // credits still there
+});
+test('saved data: a backup from a newer app version is refused', function () {
+  var threw = '';
+  try { Store.parseBackup(JSON.stringify({ app: 'ace-it', kind: 'backup', schemaVersion: 6, data: { schemaVersion: 6, terms: [], courses: [] } })); } catch (e) { threw = e.message; }
+  eq(threw, 'newer-version');
+});
+test('systems reset: Mexico again after other systems', function () {
+  eq(G.fmtFinal(9), '9'); eq(G.parseScore('92'), null); eq(G.system().isMx, true);
 });
 
 var privateTests = path.join(__dirname, '..', '..', 'ace-it-private', 'seed.test.js');

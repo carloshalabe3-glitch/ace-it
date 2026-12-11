@@ -14,6 +14,157 @@
   function sum(list) { var s = 0; for (var i = 0; i < list.length; i++) s += list[i]; return s; }
   function gte(a, b) { return a >= b - EPS; }
 
+  // ---------- grading systems ----------
+  // Grades are always SAVED on the inside scale: 0 (worst) to 10 (best), which is Mexico's own
+  // scale, so Mexico shows them exactly as saved and its math is the same as in 1.0. Another
+  // system only changes how grades are typed and shown: its worst and best grades sit at 0 and
+  // 10 in a straight line (percent 0-100, 0-20, Germany 6 -> 0 and 1 -> 10). Rounding, letters,
+  // targets and GPA work on that system's own numbers.
+  // The system in use is set once with setSystem(data.grading); with none it's Mexico 0-10.
+
+  // US letters (A to F with + and -; no A+). min = lowest percent, gpa = grade points.
+  var US_LETTERS = [
+    { l: 'A', min: 93, gpa: 4.0 }, { l: 'A−', min: 90, gpa: 3.7 }, { l: 'B+', min: 87, gpa: 3.3 },
+    { l: 'B', min: 83, gpa: 3.0 }, { l: 'B−', min: 80, gpa: 2.7 }, { l: 'C+', min: 77, gpa: 2.3 },
+    { l: 'C', min: 73, gpa: 2.0 }, { l: 'C−', min: 70, gpa: 1.7 }, { l: 'D+', min: 67, gpa: 1.3 },
+    { l: 'D', min: 63, gpa: 1.0 }, { l: 'D−', min: 60, gpa: 0.7 }, { l: 'F', min: 0, gpa: 0 }
+  ];
+  // worst/best: the system's own lowest and highest grade. step: the unit finals round to.
+  // dec: decimals for grades before rounding. pass: the usual passing grade (people still pick).
+  // ladder: the finals worth aiming for ("To get a ..."), when not every step or letter.
+  var PRESETS = {
+    mx: { worst: 0, best: 10, step: 1, dec: 2, pass: 6 },
+    us: { worst: 0, best: 100, step: 1, dec: 1, pass: 60, letters: US_LETTERS, gpa: true, credits: true, defCredits: 3 },
+    pct: { worst: 0, best: 100, step: 1, dec: 1, pass: 60 },
+    g20: { worst: 0, best: 20, step: 1, dec: 2, pass: 10 },
+    de: { worst: 6, best: 1, step: 0.1, dec: 2, pass: 4, ladder: [1, 1.3, 1.7, 2, 2.3, 2.7, 3, 3.3, 3.7, 4] }
+  };
+  var PRESET_IDS = ['mx', 'us', 'pct', 'g20', 'de'];
+
+  function presetGrading(id) {
+    var p = PRESETS[id] || PRESETS.mx;
+    var g = JSON.parse(JSON.stringify(p));
+    g.preset = PRESETS[id] ? id : 'mx';
+    delete g.pass;
+    return normGrading(g);
+  }
+
+  // A saved grading system, checked; anything unusable falls back to Mexico 0-10.
+  function normGrading(g) {
+    if (!g || typeof g !== 'object') return presetGrading('mx');
+    var worst = isNum(g.worst) ? g.worst : 0, best = isNum(g.best) ? g.best : 10;
+    if (Math.abs(best - worst) < 1 || Math.abs(best - worst) > 1000) { worst = 0; best = 10; }
+    var span = Math.abs(best - worst);
+    var step = isNum(g.step) && g.step > 0 && g.step <= span ? Math.round(g.step * 1000) / 1000 : 1;
+    var out = {
+      preset: PRESET_IDS.indexOf(g.preset) >= 0 ? g.preset : 'custom',
+      worst: worst, best: best, step: step,
+      dec: isNum(g.dec) ? clamp(Math.round(g.dec), 0, 3) : 2,
+      letters: null, gpa: false, credits: g.credits === true,
+      defCredits: isNum(g.defCredits) && g.defCredits > 0 ? Math.min(99, g.defCredits) : 3,
+      ladder: null
+    };
+    var lo = Math.min(worst, best), hi = Math.max(worst, best);
+    if (Array.isArray(g.letters)) {
+      var seen = {};
+      var ls = g.letters.filter(function (x) {
+        return x && typeof x.l === 'string' && x.l.trim() && isNum(x.min) && x.min >= lo && x.min <= hi;
+      }).map(function (x) {
+        return { l: x.l.trim().slice(0, 4), min: x.min, gpa: isNum(x.gpa) && x.gpa >= 0 ? Math.min(20, x.gpa) : null };
+      }).filter(function (x) { if (seen[x.l]) return false; seen[x.l] = true; return true; });
+      // Best letter first.
+      ls.sort(function (a, b) { return best > worst ? b.min - a.min : a.min - b.min; });
+      if (ls.length >= 2) {
+        ls[ls.length - 1].min = worst;   // the last letter covers everything down to the worst grade
+        out.letters = ls;
+        out.gpa = g.gpa === true && ls.every(function (x) { return isNum(x.gpa); });
+      }
+    }
+    if (Array.isArray(g.ladder)) {
+      var lad = g.ladder.filter(function (x) { return isNum(x) && x >= lo && x <= hi && x !== worst; });
+      if (lad.length) out.ladder = lad;
+    }
+    if (out.preset === 'mx' && !(worst === 0 && best === 10 && step === 1 && !out.letters && !out.credits)) out.preset = 'custom';
+    return out;
+  }
+
+  var SYS;
+  function q(x) { return Math.round(x * 1e9) / 1e9; }
+  function setSystem(g) {
+    var n = normGrading(g);
+    var range = n.best - n.worst, span = Math.abs(range);
+    var s = {
+      grading: n, preset: n.preset, worst: n.worst, best: n.best, range: range, span: span,
+      high: range > 0, step: n.step, stepInt: n.step * 10 / span, dec: n.dec,
+      stepDec: Math.max(0, Math.min(3, Math.ceil(-Math.log10(n.step) - 1e-9))),
+      letters: null, gpa: n.gpa, credits: n.credits, defCredits: n.defCredits,
+      isMx: n.worst === 0 && n.best === 10 && n.step === 1 && !n.letters && !n.credits
+    };
+    s.toD = function (x) { return s.isMx ? x : n.worst + range * x / 10; };
+    s.fromD = function (d) { return s.isMx ? d : q((d - n.worst) / range * 10); };
+    if (n.letters) s.letters = n.letters.map(function (x) { return { l: x.l, min: x.min, gpa: x.gpa, at: s.fromD(x.min) }; });
+    // Targets worth aiming for, inside units, lowest first (never the worst grade itself).
+    var lad = [];
+    if (s.letters) lad = s.letters.map(function (x) { return x.at; });
+    else if (n.ladder) lad = n.ladder.map(s.fromD);
+    else {
+      var unit = span > 20 ? 10 : 1;
+      if (unit < n.step) unit = n.step;
+      for (var k = 1; k * unit <= span + 1e-9; k++) lad.push(q(k * unit * 10 / span));
+    }
+    s.ladder = lad.filter(function (x) { return x > EPS; }).sort(function (a, b) { return a - b; })
+      .filter(function (x, i, a) { return i === 0 || x - a[i - 1] > EPS; });
+    s.maxPoints = s.gpa ? Math.max.apply(null, s.letters.map(function (x) { return x.gpa; })) : 10;
+    SYS = s;
+    return s;
+  }
+  setSystem(null);
+  function system() { return SYS; }
+
+  // The letter a final (inside units) earns, or null without letters.
+  function letterOf(f) {
+    if (!SYS.letters || !isNum(f)) return null;
+    for (var i = 0; i < SYS.letters.length; i++) if (f >= SYS.letters[i].at - EPS) return SYS.letters[i];
+    return SYS.letters[SYS.letters.length - 1];
+  }
+  // What a final adds to the average: grade points with a GPA, else the grade itself.
+  function points(f) {
+    if (!isNum(f)) return null;
+    if (!SYS.gpa) return f;
+    var L = letterOf(f);
+    return L && isNum(L.gpa) ? L.gpa : 0;
+  }
+  // The lowest grade (inside units) worth at least these points.
+  function gradeForPoints(p) {
+    if (!isNum(p)) return null;
+    if (!SYS.gpa) return p;
+    var ok = SYS.letters.filter(function (x) { return x.gpa >= p - EPS; });
+    return ok.length ? ok[ok.length - 1].at : SYS.letters[0].at;
+  }
+  // How much a course weighs in averages: its credits when the system uses them, else 1.
+  function courseWeight(c) {
+    if (!SYS.credits) return 1;
+    return c && isNum(c.credits) && c.credits > 0 ? c.credits : SYS.defCredits;
+  }
+  // The highest target at or below f (0 if none), the lowest at or above f.
+  function ladderFloor(f) {
+    var out = 0;
+    SYS.ladder.forEach(function (x) { if (x <= f + EPS) out = x; });
+    return out;
+  }
+  function ladderCeil(f) {
+    for (var i = 0; i < SYS.ladder.length; i++) if (SYS.ladder[i] >= f - EPS) return SYS.ladder[i];
+    return SYS.ladder[SYS.ladder.length - 1];
+  }
+  // A final on the system's grid (a whole grade in Mexico).
+  function onStep(f) {
+    if (SYS.isMx) return Math.abs(f - Math.round(f)) < 1e-9;
+    var u = f * SYS.span / 10 / SYS.step;
+    return Math.abs(u - Math.round(u)) < 1e-6;
+  }
+  // A display number in the system's own units: n decimals, as the system writes them.
+  function fmtD(x, d) { return (SYS.toD(x) + 0).toFixed(d); }
+
   // ---------- rounding ----------
 
   // threshold is in tenths: 5 = round up from .5 (default), 6 = round up from .6,
@@ -23,9 +174,19 @@
   // Raw grade (full precision) -> final grade: a whole number, or with no rounding the
   // grade cut to two decimals. Works on scaled integers so a value like 8.4999999999
   // (floating-point noise for 8.5) still counts as 8.5.
+  // In another system the same is done on its own numbers, measured from the worst grade
+  // (rounding up always means toward the better grade), then turned back into inside units.
   function roundFinal(raw, threshold) {
     if (!isNum(raw)) return null;
     var t = normThreshold(threshold);
+    if (!SYS.isMx) {
+      var span = SYS.span, back = function (si) { return q(si / SCALE * 10 / span); };
+      var su = Math.round(clamp(raw, 0, 10) * span / 10 * SCALE);
+      if (t === 0) return back(Math.floor(su / (SCALE / 100)) * (SCALE / 100));
+      var st = Math.round(SYS.step * SCALE);
+      var b = Math.floor(su / st), rm = su - b * st;
+      return back(Math.min(Math.round(span * SCALE), (b + (rm >= t * st / 10 ? 1 : 0)) * st));
+    }
     var s = Math.round(clamp(raw, 0, 10) * SCALE);
     if (t === 0) return Math.floor(s / (SCALE / 100)) / 100;
     var base = Math.floor(s / SCALE);
@@ -37,13 +198,24 @@
   function minRawFor(final, threshold) {
     if (final <= 0) return 0;
     if (normThreshold(threshold) === 0) return final;
+    if (!SYS.isMx) return q(final - SYS.stepInt + normThreshold(threshold) / 10 * SYS.stepInt);
     return (final * 10 - 10 + normThreshold(threshold)) / 10;
   }
 
   // Two decimals, unless two decimals would suggest the wrong final
   // (9.4975 shows as 9.4975, not "9.50", because it rounds to 9).
+  // Other systems: their own number of decimals, in their own numbers ("92.4", "2.34").
   function fmtRaw(raw, threshold) {
     if (!isNum(raw)) return '–';
+    if (!SYS.isMx) {
+      if (normThreshold(threshold) === 0) return fmtD(roundFinal(raw, 0), 2);
+      var fn = roundFinal(raw, threshold);
+      for (var dd = SYS.dec; dd <= SYS.dec + 2; dd++) {
+        var tx = fmtD(raw, dd);
+        if (roundFinal(SYS.fromD(parseFloat(tx)), threshold) === fn) return tx;
+      }
+      return fmtD(raw, SYS.dec + 2);
+    }
     if (normThreshold(threshold) === 0) return roundFinal(raw, 0).toFixed(2);
     var fin = roundFinal(raw, threshold);
     for (var d = 2; d <= 4; d++) {
@@ -55,19 +227,47 @@
 
   // Averages are compared against tiers unrounded, so they're cut (not rounded) to
   // two decimals: 9.4975 shows as 9.49, never as a "9.50" that doesn't reach 9.5.
+  // x is in average units (points): a GPA with letters that carry grade points, else a grade.
+  // Other systems cut toward the worse grade too, with their own decimals.
   function fmtAvg(x) {
     if (!isNum(x)) return '–';
-    return (Math.floor(x * 100 + EPS * 100) / 100).toFixed(2);
+    if (SYS.isMx || SYS.gpa) return (Math.floor(x * 100 + EPS * 100) / 100).toFixed(2);
+    var d = Math.max(SYS.dec, SYS.stepDec), p = Math.pow(10, d);
+    var u = Math.floor(clamp(x, 0, 10) * SYS.span / 10 * p + EPS * p) / p;
+    return (SYS.high ? SYS.worst + u : SYS.worst - u).toFixed(d);
   }
 
   // A final grade as text: "9", or with no rounding two decimals like every grade: "8.76", "9.50".
+  // Other systems: their own numbers ("92", "15", "2.3").
   function fmtFinal(f) {
     if (!isNum(f)) return '–';
+    if (!SYS.isMx) return onStep(f) ? fmtD(f, SYS.stepDec) : fmtD(f, 2);
     return Math.abs(f - Math.round(f)) < 1e-9 ? String(Math.round(f)) : f.toFixed(2);
+  }
+  // What a final is called: its letter in a system with letters, else the number.
+  function finalLabel(f) {
+    var L = letterOf(f);
+    return L ? L.l : fmtFinal(f);
+  }
+  // A grade typed or shown in the system's numbers ("9.24" -> "92.4" in percent), no rounding.
+  function fmtScore(x, d) {
+    if (!isNum(x)) return '–';
+    return SYS.isMx ? fmtNum(x, d == null ? 2 : d) : fmtNum(SYS.toD(x), d == null ? SYS.dec : d);
+  }
+  // A grade still needed, rounded toward the better grade so it's never short ("needs 9.44").
+  function fmtNeed(x) {
+    if (!isNum(x)) return '–';
+    var d = SYS.isMx ? 2 : SYS.dec, p = Math.pow(10, d);
+    var u = Math.ceil(x * SYS.span / 10 * p - 1e-7) / p;
+    return (SYS.isMx ? u : (SYS.high ? SYS.worst + u : SYS.worst - u)).toFixed(d);
   }
 
   // The whole grade a final reaches: itself when rounded, 8 for an unrounded 8.76.
-  function wholeOf(f) { return isNum(f) ? Math.floor(f + EPS) : f; }
+  // Other systems: the highest target at or below it (a letter's lowest grade, a whole 0-20 grade).
+  function wholeOf(f) {
+    if (!isNum(f)) return f;
+    return SYS.isMx ? Math.floor(f + EPS) : ladderFloor(f);
+  }
 
   function fmtNum(x, maxDecimals) {
     if (!isNum(x)) return '–';
@@ -88,8 +288,9 @@
     var t = r.threshold;
     out.final = r.final;
     var raw = r.raw;
-    if (t === 0) return out;
-    var whole = function (x) { return Math.abs(x - Math.round(x)) < 1e-9; };
+    if (t === 0 && !SYS.letters) return out;
+    if (t === 0) { out.raw = raw; out.rawText = fmtRaw(raw, t); return out; }
+    var whole = SYS.isMx ? function (x) { return Math.abs(x - Math.round(x)) < 1e-9; } : onStep;
     if (course && isNum(course.posted) && whole(course.posted)) {
       raw = isNum(r.itemsRaw) && roundFinal(r.itemsRaw, t) === r.final ? r.itemsRaw : null;
     } else if (whole(raw) && !(course && course.mode !== 'single' && r.gradedWeight > 0)) {
@@ -98,20 +299,25 @@
     if (isNum(raw)) { out.raw = raw; out.rawText = fmtRaw(raw, t); }
     return out;
   }
-  // The same as text: "9.62 → 10", or "10".
+  // The same as text: "9.62 → 10", or "10". With letters: "92.4% → A−".
   function shownGradeText(course, r) {
     var g = shownGrade(course, r);
     if (!isNum(g.final)) return '–';
+    if (SYS.letters) return (g.rawText ? g.rawText + unitOf() + ' → ' : '') + finalLabel(g.final);
     return (g.rawText ? g.rawText + ' → ' : '') + fmtFinal(g.final);
   }
+  // "%" after a grade in a 0-100 system with letters, so "92.4%" reads as a percent.
+  function unitOf() { return SYS.letters && SYS.worst === 0 && SYS.best === 100 ? '%' : ''; }
 
   // ---------- input parsing ----------
 
   // "8.9", "17/20", "17 / 20", "89%" -> { score (0-10), points?, max? }. null if invalid.
+  // Other systems read plain numbers in their own scale ("92", "15", "2.3") and letters ("A-").
   function parseScore(text) {
     if (text == null) return null;
     var s = String(text).trim().replace(',', '.');
     if (!s) return null;
+    if (!SYS.isMx) return parseOther(s);
     var m = s.match(/^(\d+(?:\.\d+)?)\s*(?:\/|of|out of)\s*(\d+(?:\.\d+)?)$/i);
     if (m) {
       var p = parseFloat(m[1]), mx = parseFloat(m[2]);
@@ -127,6 +333,36 @@
     var v = parseFloat(s);
     return v >= 0 && v <= 10 ? { score: v } : null;
   }
+  function parseOther(s) {
+    var m = s.match(/^(\d+(?:\.\d+)?)\s*(?:\/|of|out of|de)\s*(\d+(?:\.\d+)?)$/i);
+    if (m) {
+      var p = parseFloat(m[1]), mx = parseFloat(m[2]);
+      if (!(mx > 0) || p > mx * 1.5) return null;
+      return { score: (p / mx) * 10, points: p, max: mx };
+    }
+    m = s.match(/^(\d+(?:\.\d+)?)\s*%$/);
+    if (m) {
+      var pct = parseFloat(m[1]);
+      return pct <= 100 ? { score: pct / 10 } : null;
+    }
+    if (SYS.letters) {
+      var key = s.replace(/[-‐‑–—]/g, '−').toUpperCase();
+      var L = SYS.letters.filter(function (x) { return x.l.toUpperCase() === key; })[0];
+      if (L) return { score: L.at, letter: L.l };
+    }
+    if (!/^\d+(?:\.\d+)?$/.test(s)) return null;
+    var v = parseFloat(s), lo = Math.min(SYS.worst, SYS.best), hi = Math.max(SYS.worst, SYS.best);
+    return v >= lo - EPS && v <= hi + EPS ? { score: clamp(SYS.fromD(v), 0, 10) } : null;
+  }
+  // A number typed in the system's own scale -> inside units (null if outside the scale).
+  function fromScale(v) {
+    if (!isNum(v)) return null;
+    var lo = Math.min(SYS.worst, SYS.best), hi = Math.max(SYS.worst, SYS.best);
+    return v >= lo - EPS && v <= hi + EPS ? clamp(SYS.fromD(v), 0, 10) : null;
+  }
+  // Bonus points typed in the system's own scale -> inside units (always toward better).
+  function deltaFromScale(d) { return isNum(d) ? (SYS.isMx ? d : q(d * 10 / SYS.span)) : null; }
+  function deltaToScale(d) { return isNum(d) ? (SYS.isMx ? d : d * SYS.span / 10) : null; }
 
   // "Exams 60% / Homework 40" -> [{ name, weight }]. Splits on / , ; or new lines.
   function parseCategories(text) {
@@ -243,6 +479,45 @@
     copy.categories = cats;
     copy.altGrading = null;
     return copy;
+  }
+
+  // ---------- groups of finals (charts, recap) ----------
+  // Best first: { key, label, min (lowest final in it, inside units) }. Mexico: 10, 9, 8, 7, 6 or
+  // less. Letters: one group per letter (A− and B+ go with A and B). Other systems: four equal
+  // groups from the passing grade up, then everything below it.
+  function bands(passing) {
+    if (SYS.isMx) return [10, 9, 8, 7].map(function (k) { return { key: String(k), label: String(k), min: k }; })
+      .concat([{ key: '6', label: '6 or less', short: '≤6', min: 0, low: true }]);
+    if (SYS.letters) {
+      var out = [], byKey = {};
+      SYS.letters.forEach(function (x) {
+        var k = x.l.charAt(0).toUpperCase();
+        if (!byKey[k]) { byKey[k] = { key: k, label: k, min: x.at }; out.push(byKey[k]); }
+        else byKey[k].min = Math.min(byKey[k].min, x.at);
+      });
+      if (out.length > 6) out = SYS.letters.map(function (x) { return { key: x.l, label: x.l, min: x.at }; });
+      out[out.length - 1].min = 0;
+      return out;
+    }
+    var P = clamp(isNum(passing) ? passing : 6, 0, 10);
+    var snap = function (x) { return q(Math.round(x / SYS.stepInt) * SYS.stepInt); };
+    var mins = [];
+    for (var k = 3; k >= 0; k--) mins.push(snap(P + k * (10 - P) / 4));
+    mins = mins.filter(function (x, i, a) { return x > EPS && a.indexOf(x) === i; });
+    var res = mins.map(function (m, i) {
+      var top = i === 0 ? 10 : q(mins[i - 1] - SYS.stepInt);
+      var a = fmtFinal(m), b = fmtFinal(top);
+      var lab = a === b ? a : (SYS.high ? a + '–' + b : b + '–' + a);
+      return { key: 'b' + i, label: lab, min: m };
+    });
+    if (mins.length && mins[mins.length - 1] > EPS) res.push({ key: 'low', label: (SYS.high ? 'Below ' : 'Worse than ') + fmtFinal(mins[mins.length - 1]), short: (SYS.high ? '<' : '>') + fmtFinal(mins[mins.length - 1]), min: 0, low: true });
+    else if (res.length) res[res.length - 1].min = 0;
+    return res;
+  }
+  function bandOf(f, passing) {
+    var list = bands(passing);
+    for (var i = 0; i < list.length; i++) if (f >= list[i].min - EPS) return list[i];
+    return list[list.length - 1];
   }
 
   // ---------- one course ----------
@@ -409,6 +684,16 @@
   // Which "to get a ..." rows to show: the expected final, the one above it (or below,
   // if it's already a 10), and the floor: what's already locked in, or the passing grade.
   function neededTargets(res, passingGrade) {
+    if (!SYS.isMx) {
+      var L = SYS.ladder, P = ladderCeil(isNum(passingGrade) ? passingGrade : 6);
+      var E2 = ladderFloor(isNum(res.expectedFinal) ? res.expectedFinal : (isNum(res.bestFinal) ? res.bestFinal : 10)) || L[0];
+      var i = L.indexOf(E2), next = i < L.length - 1 ? L[i + 1] : L[i - 1];
+      var wf = isNum(res.worstFinal) ? ladderFloor(res.worstFinal) : 0;
+      var fl = wf >= P - EPS ? wf : P;
+      var seen2 = {}, out2 = [];
+      [E2, next, fl].forEach(function (f) { if (isNum(f) && f > 0 && !seen2[f]) { seen2[f] = true; out2.push(f); } });
+      return out2.sort(function (a, b) { return b - a; });
+    }
     var pass = Math.max(1, Math.ceil((isNum(passingGrade) ? passingGrade : 6) - EPS));
     // Targets are whole grades: with no rounding, an expected 8.76 aims at 8 and 9.
     var E = wholeOf(isNum(res.expectedFinal) ? res.expectedFinal : (isNum(res.bestFinal) ? res.bestFinal : 10));
@@ -459,12 +744,14 @@
     if (!isNum(a) || !isNum(b10) || b10 - a <= EPS) return [];
     var slope = (b10 - a) / 10;
     var out = [];
-    for (var F = 1; F <= 10; F++) {
+    var finals = SYS.isMx ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : SYS.ladder;
+    for (var fi = 0; fi < finals.length; fi++) {
+      var F = finals[fi];
       var s = (minRawFor(F, t) - a) / slope;
       if (!(s > EPS && s <= 10 + EPS)) continue;
       var at = Math.min(10, Math.ceil(s * 100 - 1e-6) / 100);
-      if (roundFinal(rawAt(at), t) < F && at < 10) at = Math.min(10, at + 0.01);
-      if (roundFinal(rawAt(at), t) >= F) out.push({ final: F, at: at });
+      if (roundFinal(rawAt(at), t) < F - (SYS.isMx ? 0 : EPS) && at < 10) at = Math.min(10, at + 0.01);
+      if (roundFinal(rawAt(at), t) >= F - (SYS.isMx ? 0 : EPS)) out.push({ final: F, at: at });
     }
     return out;
   }
@@ -477,14 +764,17 @@
     if (settings && isNum(settings.futureAssumed)) return settings.futureAssumed;
     var tiers = (settings && settings.tiers) || [];
     var goal = tiers.filter(function (t) { return t.id === 'goal'; })[0] || tiers[Math.min(1, tiers.length - 1)];
-    return goal && isNum(goal.target) ? goal.target : 9;
+    return goal && isNum(goal.target) ? goal.target : points(9);
   }
+  // Goals and the assumed grade for courses still to come are in average units (grade points
+  // with a GPA); a course with nothing yet is assumed to get the grade that earns them.
+  function assumedGrade(settings) { return gradeForPoints(defaultAssumed(settings)); }
 
   function countsToward(course) { return course && course.counts !== false; }
 
   function termAverage(data, termId, opts) {
-    var assumed = defaultAssumed(data.settings);
-    var finals = [];
+    var assumed = assumedGrade(data.settings);
+    var sumP = 0, sumW = 0, count = 0;
     var official = true;
     (data.courses || []).forEach(function (c) {
       if (c.termId !== termId || !countsToward(c)) return;
@@ -493,10 +783,11 @@
       var f = done ? r.final : r.expectedFinal;
       if (!isNum(f)) return;
       if (!done || r.estimate) official = false;
-      finals.push(f);
+      var w = courseWeight(c);
+      sumP += points(f) * w; sumW += w; count++;
     });
-    if (!finals.length) return { average: null, count: 0, official: false };
-    return { average: sum(finals) / finals.length, count: finals.length, official: official };
+    if (!count) return { average: null, count: 0, official: false };
+    return { average: sumP / sumW, count: count, official: official };
   }
 
   // ---------- grade trend in one course ----------
@@ -547,7 +838,7 @@
   // ---------- end of a term ----------
   // Only once every course in the term is final. Cumulative before/after use official finals.
   function termRecap(data, termId) {
-    var assumed = defaultAssumed(data.settings);
+    var assumed = assumedGrade(data.settings);
     var terms = (data.terms || []).slice().sort(function (a, b) { return a.order - b.order; });
     var term = terms.filter(function (t) { return t.id === termId; })[0];
     if (!term) return null;
@@ -558,7 +849,7 @@
       if (!countsToward(c)) return;
       var r = computeCourse(c, { assumed: assumed });
       var g = shownGrade(c, r);
-      if (isNum(r.final)) rows.push({ id: c.id, name: c.name, final: r.final, raw: r.raw, shownRaw: g.raw, text: shownGradeText(c, r) });
+      if (isNum(r.final)) rows.push({ id: c.id, name: c.name, final: r.final, raw: r.raw, shownRaw: g.raw, text: shownGradeText(c, r), w: courseWeight(c) });
     });
     if (!rows.length) return null;
     var before = { sum: 0, n: 0 };
@@ -567,9 +858,10 @@
       var t = terms.filter(function (x) { return x.id === c.termId; })[0];
       if (!t || t.order >= term.order) return;
       var f = computeCourse(c, { assumed: assumed }).final;
-      if (isNum(f)) { before.sum += f; before.n++; }
+      if (isNum(f)) { var w = courseWeight(c); before.sum += points(f) * w; before.n += w; }
     });
-    var termSum = sum(rows.map(function (x) { return x.final; }));
+    var termSum = sum(rows.map(function (x) { return points(x.final) * x.w; }));
+    var termW = sum(rows.map(function (x) { return x.w; }));
     // Best: the highest final; a higher grade before rounding breaks a tie. Still tied = all of them.
     var topFinal = Math.max.apply(null, rows.map(function (x) { return x.final; }));
     var tops = rows.filter(function (x) { return x.final === topFinal; });
@@ -577,12 +869,18 @@
     var bestAll = tops.filter(function (x) { return (isNum(x.raw) ? x.raw : -1) >= topRaw - EPS; });
     var best = bestAll[0];
     var buckets = { 10: 0, 9: 0, 8: 0, 7: 0, 6: 0 };
-    rows.forEach(function (x) { var f = wholeOf(x.final); buckets[f >= 10 ? 10 : f <= 6 ? 6 : f]++; });
+    if (SYS.isMx) rows.forEach(function (x) { var f = wholeOf(x.final); buckets[f >= 10 ? 10 : f <= 6 ? 6 : f]++; });
+    else buckets = null;
+    rows.forEach(function (x) { delete x.w; });
+    var bandList = bands(data.settings && data.settings.passingGrade).map(function (b) {
+      return { key: b.key, label: b.label, short: b.short || b.label, count: rows.filter(function (x) { return bandOf(x.final).key === b.key; }).length };
+    });
     return {
-      average: termSum / rows.length,
+      bands: bandList,
+      average: termSum / termW,
       count: rows.length,
       before: before.n ? before.sum / before.n : null,
-      after: (before.sum + termSum) / (before.n + rows.length),
+      after: (before.sum + termSum) / (before.n + termW),
       best: best,
       bestAll: bestAll,
       roundedUp: rows.filter(function (x) { return isNum(x.shownRaw) && x.final > x.shownRaw + EPS; }).length,
@@ -591,26 +889,30 @@
   }
 
   // Cumulative average = sum of rounded finals / number of counted courses. Never rounded.
+  // Other systems: each course adds its points (grade points with a GPA) times its weight
+  // (credits when the system uses them), divided by the total weight. Mexico: weight 1, points =
+  // the final itself, so it's exactly the sum above.
   function summarize(data) {
     var settings = (data && data.settings) || {};
     var courses = ((data && data.courses) || []).filter(countsToward);
-    var assumed = defaultAssumed(settings);
+    var assumedP = defaultAssumed(settings), assumed = gradeForPoints(assumedP);
     var passing = isNum(settings.passingGrade) ? settings.passingGrade : 6;
-    var off = { n: 0, sum: 0 };
-    var ip = { n: 0, exp: 0, best: 0, worst: 0, estimates: 0 };
+    var off = { n: 0, sum: 0, w: 0 };
+    var ip = { n: 0, exp: 0, best: 0, worst: 0, estimates: 0, w: 0 };
     var perCourse = {};
     courses.forEach(function (c) {
       var r = computeCourse(c, { assumed: assumed });
+      var w = courseWeight(c);
       perCourse[c.id] = r;
       if (c.done || isNum(c.posted)) {
         if (!isNum(r.final)) return;
-        off.n++; off.sum += r.final;
+        off.n++; off.w += w; off.sum += points(r.final) * w;
       } else {
-        ip.n++;
+        ip.n++; ip.w += w;
         var e = isNum(r.expectedFinal) ? r.expectedFinal : roundFinal(assumed, courseThreshold(c));
-        ip.exp += e;
-        ip.best += isNum(r.bestFinal) ? r.bestFinal : 10;
-        ip.worst += isNum(r.worstFinal) ? r.worstFinal : 0;
+        ip.exp += points(e) * w;
+        ip.best += (isNum(r.bestFinal) ? points(r.bestFinal) : SYS.maxPoints) * w;
+        ip.worst += (isNum(r.worstFinal) ? points(r.worstFinal) : 0) * w;
         if (r.estimate || !isNum(r.expectedFinal)) ip.estimates++;
       }
     });
@@ -627,12 +929,14 @@
         future += Math.max(0, Math.round(term.planned) - have);
       });
     }
+    var futureW = future * (SYS.credits ? SYS.defCredits : 1);
     var D = off.n + ip.n + future;
     var R = D - off.n;
-    var official = off.n ? off.sum / off.n : null;
-    var projected = D ? (off.sum + ip.exp + future * assumed) / D : null;
-    var worstCum = D ? (off.sum + ip.worst + future * passing) / D : null;
-    var bestCum = D ? (off.sum + ip.best + future * 10) / D : null;
+    var DW = off.w + ip.w + futureW, RW = DW - off.w;
+    var official = off.n ? off.sum / off.w : null;
+    var projected = D ? (off.sum + ip.exp + futureW * assumedP) / DW : null;
+    var worstCum = D ? (off.sum + ip.worst + futureW * points(passing)) / DW : null;
+    var bestCum = D ? (off.sum + ip.best + futureW * SYS.maxPoints) / DW : null;
 
     var tiers = (settings.tiers || []).filter(function (t) { return isNum(t.target); }).map(function (tier) {
       var T = tier.target;
@@ -641,9 +945,11 @@
       // Integer-safe: compare sums of grades against target x count in hundredths.
       var T100 = Math.round(T * 100);
       if (R > 0) {
-        res.neededAverage = (T * D - off.sum) / R;
-        var spare = off.sum * 100 + R * 1000 - T100 * D;     // hundredths of a grade to spare with all 10s
-        res.ninesAffordable = spare < 0 ? null : Math.min(R, Math.floor(spare / 100 + EPS));
+        res.neededAverage = (T * DW - off.sum) / RW;
+        if (SYS.isMx) {
+          var spare = off.sum * 100 + R * 1000 - T100 * D;     // hundredths of a grade to spare with all 10s
+          res.ninesAffordable = spare < 0 ? null : Math.min(R, Math.floor(spare / 100 + EPS));
+        }
       }
       if (R === 0) res.status = gte(official, T) ? 'secured' : 'out';
       else if (gte(worstCum, T)) res.status = 'secured';
@@ -656,7 +962,7 @@
     return {
       official: official, officialCount: off.n, officialSum: off.sum,
       projected: projected, best: bestCum, worst: worstCum,
-      inProgress: ip.n, estimates: ip.estimates, future: future, assumed: assumed,
+      inProgress: ip.n, estimates: ip.estimates, future: future, assumed: assumedP, assumedGrade: assumed,
       denominator: D, remaining: R, totalCourses: total, tiers: tiers, perCourse: perCourse
     };
   }
@@ -671,6 +977,30 @@
 
   return {
     EPS: EPS,
+    PRESETS: PRESETS,
+    PRESET_IDS: PRESET_IDS,
+    US_LETTERS: US_LETTERS,
+    presetGrading: presetGrading,
+    normGrading: normGrading,
+    setSystem: setSystem,
+    system: system,
+    letterOf: letterOf,
+    points: points,
+    gradeForPoints: gradeForPoints,
+    courseWeight: courseWeight,
+    ladderFloor: ladderFloor,
+    ladderCeil: ladderCeil,
+    onStep: onStep,
+    finalLabel: finalLabel,
+    fmtScore: fmtScore,
+    fmtNeed: fmtNeed,
+    fromScale: fromScale,
+    deltaFromScale: deltaFromScale,
+    deltaToScale: deltaToScale,
+    unitOf: unitOf,
+    bands: bands,
+    bandOf: bandOf,
+    assumedGrade: assumedGrade,
     isNum: isNum,
     roundFinal: roundFinal,
     minRawFor: minRawFor,

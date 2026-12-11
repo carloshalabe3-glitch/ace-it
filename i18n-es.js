@@ -534,4 +534,145 @@
     [/^Remove ([^?]+)$/, 'Quitar $1'],
     [/^Total ([\d.]+)%$/, 'Total $1%']
   ].reverse().forEach(function (p) { I.ES_PATTERNS.unshift(p); });
+
+  // Grading systems from around the world (version 1.1). Grades in these lines can be numbers
+  // ("92.4%", "1.3") or letters ("A−", "B+"). A letter is "una A"; a number "un 9".
+  var GR = '(\\d+(?:\\.\\d+)?%?|[A-Z][A-Za-z]{0,3}[+−-]?)';
+  function R(src) { return new RegExp('^' + src.replace(/\{G\}/g, GR) + '$'); }
+  function una(g) { return (/^\d/.test(g) ? 'un ' : 'una ') + g; }
+  function low1(s) { return s.charAt(0).toLowerCase() + s.slice(1); }
+  function orEs(s) { return s.replace(/ or /g, ' o '); }
+  function avgEs(w) { return w === 'GPA' ? 'GPA' : 'promedio'; }
+  I.add({
+    'Cumulative GPA': 'GPA acumulado', 'Projected GPA': 'GPA proyectado', 'Term GPA': 'GPA del periodo',
+    'Projected term GPA': 'GPA proyectado del periodo', 'Term GPA so far': 'GPA del periodo hasta ahora',
+    'Your GPA': 'Tu GPA', 'Try grades and see your GPA': 'Prueba y ve tu GPA',
+    'Add courses to a term to see your GPA here.': 'Agrega materias a un periodo para ver aquí tu GPA.',
+    'Cumulative GPA after each term': 'GPA acumulado después de cada periodo', 'Your GPA over time': 'Tu GPA en el tiempo',
+    'Not counted in GPA': 'No cuenta en el GPA', 'Counts toward GPA': 'Cuenta en el GPA',
+    'What-if GPA, whole degree': 'GPA de prueba, toda la carrera', 'What-if cumulative GPA': 'GPA acumulado de prueba',
+    'Each term’s GPA uses its courses’ letters and credits.': 'El GPA de cada periodo usa las letras y los créditos de sus materias.',
+    'Each term’s GPA uses its courses’ letters.': 'El GPA de cada periodo usa las letras de sus materias.',
+    'Averages weigh each course’s rounded final by its credits.': 'Los promedios pesan la final redondeada de cada materia según sus créditos.',
+    'Grading system': 'Sistema de calificación', 'Mexico 0–10': 'México 0–10', 'United States': 'Estados Unidos',
+    'Percent 0–100': 'Porcentaje 0–100', 'Germany 1–6': 'Alemania 1–6', 'Custom': 'Personalizado',
+    '10 is the best grade. Finals are whole numbers.': '10 es la mejor calificación. Las finales son números enteros.',
+    'Percent, letters A to F, and a GPA by credits.': 'Porcentaje, letras de la A a la F y GPA por créditos.',
+    '100 is the best grade.': '100 es la mejor calificación.',
+    'France, Peru and more. 20 is the best grade.': 'Francia, Perú y más. 20 es la mejor calificación.',
+    '1 is the best grade, 4 passes.': '1 es la mejor calificación; con 4 se aprueba.',
+    'Your own lowest and highest grade, rounding and letters.': 'Tu propia calificación más baja y más alta, redondeo y letras.',
+    'Your grades stay the same and show in the new system: a 9 out of 10 becomes 90%. Goals move to match.':
+      'Tus calificaciones no cambian y se muestran en el nuevo sistema: un 9 sobre 10 se vuelve 90%. Las metas se ajustan.',
+    'Another iPhone or iPad on version 1.0.1 pauses iCloud sync until it updates.':
+      'Otro iPhone o iPad con la versión 1.0.1 pausa la sincronización con iCloud hasta que se actualice.',
+    'Lowest grade': 'Peor calificación', 'Best grade': 'Mejor calificación',
+    'The best grade can be the smaller number, like 1 in Germany.': 'La mejor calificación puede ser el número menor, como el 1 en Alemania.',
+    'Finals round to steps of': 'Las finales se redondean en pasos de', 'Decimals shown for grades': 'Decimales en las calificaciones',
+    'Letters': 'Letras',
+    'One per line: the letter, its lowest grade, and its grade points if your school has a GPA.':
+      'Una por línea: la letra, su calificación mínima y sus puntos si tu escuela usa GPA.',
+    'Credits for each course': 'Créditos por materia', 'Credits': 'Créditos',
+    'Enter the lowest and the best grade.': 'Escribe la calificación más baja y la mejor.',
+    'The lowest and the best grade must be at least 1 apart.': 'La calificación más baja y la mejor deben estar separadas por al menos 1.',
+    'Use a scale of up to 1000.': 'Usa una escala de hasta 1000.',
+    'Add at least two letters, or none.': 'Agrega al menos dos letras, o ninguna.',
+    'How you’re graded': 'Cómo te califican',
+    'Pick your school’s grading system. You can change it any time in Settings.': 'Elige el sistema de calificación de tu escuela. Puedes cambiarlo cuando quieras en Ajustes.',
+    'Your cumulative GPA is checked against each one, unrounded. Change them to fit your plans.':
+      'Tu GPA acumulado se compara con cada una, sin redondear. Cámbialas según tus planes.',
+    'How a course’s grade rounds before it gets its letter. The default for new courses; you can set a different rule for any professor.':
+      'Cómo se redondea la calificación de una materia antes de darle su letra. Es la regla para materias nuevas; puedes poner otra para cualquier profesor.',
+    'Each goal is a GPA, checked against your cumulative GPA, unrounded. 3.49 doesn’t reach 3.5.':
+      'Cada meta es un GPA y se compara con tu GPA acumulado sin redondear. 3.49 no alcanza 3.5.',
+    'Courses you haven’t added yet count at this GPA in the projected GPA. Leave it empty to use your Goal.':
+      'Las materias que aún no agregas cuentan con este GPA en el GPA proyectado. Déjalo vacío para usar tu Meta.',
+    'Optional. With it, Ace Compass plans your whole degree: the GPA you need on every remaining course. Summer courses don’t change the total; they just come out of later terms.':
+      'Opcional. Con esto, Ace Compass planea toda tu carrera: el GPA que necesitas en cada materia restante. Las materias de verano no cambian el total; solo salen de periodos posteriores.',
+    'Optional. With it, Ace Compass plans your whole degree: the average you need on every remaining course. Summer courses don’t change the total; they just come out of later terms.':
+      'Opcional. Con esto, Ace Compass planea toda tu carrera: el promedio que necesitas en cada materia restante. Las materias de verano no cambian el total; solo salen de periodos posteriores.',
+    'Clear': 'Quitar', 'Future courses average': 'Promedio de materias futuras',
+    'Credits go from 0 to 99. Or leave it empty.': 'Los créditos van de 0 a 99. O déjalo vacío.',
+    'Enter a GPA from 0 to 4.': 'Escribe un GPA de 0 a 4.'
+  });
+  [
+    [R('(\\d+) future courses? GPA'), function (m, n) { return 'GPA de ' + n + ' ' + pl(n, 'materia futura', 'materias futuras'); }],
+    [/^Line (\d+): write a letter, its lowest grade, and its points if any\.$/, 'Línea $1: escribe una letra, su calificación mínima y sus puntos si los hay.'],
+    [/^Line (\d+): the lowest grade must be from (\S+) to (\S+)\.$/, 'Línea $1: la calificación mínima debe ser de $2 a $3.'],
+    [/^Courses heading below it get flagged\. Most schools on this system pass at (.+)\.$/, 'Se marcan las materias que van por debajo. En este sistema, casi todas las escuelas aprueban con $1.'],
+    [/^Round up from (\.\d+)$/, 'Sube desde $1'], [/^Rounds up from (\.\d+)$/, 'Sube desde $1'],
+    [/^Rounds? to the better grade from (\.\d+)$/, 'Redondea hacia la mejor desde $1'],
+    [/^From (\.\d+)$/, 'Desde $1'],
+    [/^(\S+) (becomes|stays) (\S+)(?: \(([^)]+)\))?(?:; (\S+) (becomes|stays) (\S+)(?: \(([^)]+)\))?)?(\.?)$/, function (m, a, v1, b, l1, c, v2, d, l2, dot) {
+      function one(x, v, y, l) { return x + (v === 'stays' ? ' queda en ' : ' se redondea a ') + y + (l ? ' (' + l + ')' : ''); }
+      return one(a, v1, b, l1) + (c ? '; ' + one(c, v2, d, l2) : '') + dot;
+    }],
+    [/^Each goal is checked against your unrounded cumulative average\. (\S+) doesn’t reach (\S+)\.$/, 'Cada meta se compara con tu promedio acumulado sin redondear. $1 no alcanza $2.'],
+    [/^Targets go from (\S+) to (\S+)\.$/, 'Las metas van de $1 a $2.'],
+    [/^Enter a passing grade from (\S+) to (\S+)\.$/, 'Escribe una calificación aprobatoria de $1 a $2.'],
+    [/^Enter the final grade, from (\S+) to (\S+)\.$/, 'Escribe la calificación final, de $1 a $2.'],
+    [/^Grades go from (\S+) to (\S+)\.$/, 'Las calificaciones van de $1 a $2.'],
+    [/^Finals go from (\S+) to (\S+)\.$/, 'Las finales van de $1 a $2.'],
+    [/^Enter a grade from (\S+) to (\S+)\.?$/, 'Escribe una calificación de $1 a $2.'],
+    [/^Enter a GPA from 0 to (\S+)\.$/, 'Escribe un GPA de 0 a $1.'],
+    [/^Use (\S+) to (\S+), or points like (\S+)(, or a letter)?\.( Or leave it empty\.| Or mark it pending\.)?$/, function (m, a, b, p, l, tail) {
+      return 'Usa de ' + a + ' a ' + b + ', puntos como ' + p + (l ? ' o una letra' : '') + '.' + (tail ? (/empty/.test(tail) ? ' O déjalo vacío.' : ' O márcala como pendiente.') : '');
+    }],
+    [/^Out of (\S+), as points like (\S+), or a letter\.$/, 'Sobre $1, en puntos como $2 o una letra.'],
+    [/^Out of (\S+), or as points like (\S+)\.$/, 'Sobre $1, o en puntos como $2.'],
+    [/^(\S+) is the best grade, (\S+) the lowest\. Or points like (\S+)\.$/, '$1 es la mejor calificación y $2 la más baja. O puntos como $3.'],
+    [/^That’s (\S+) out of (\S+)\.$/, 'Eso es $1 sobre $2.'],
+    [/^That’s (\S+) on the (\S+) to (\S+) scale\.$/, 'Eso es $1 en la escala de $2 a $3.'],
+    [/^Optional\. Enter it once the school posts it\.$/, 'Opcional. Captúrala cuando la escuela la publique.'],
+    [R('Avg {G}'), 'Prom. $1'],
+    [/^([\d.]+) credits? \(usual\)$/, function (m, n) { return n + ' ' + pl(n, 'crédito', 'créditos') + ' (lo usual)'; }],
+    [/^([\d.]+) credits?$/, function (m, n) { return n + ' ' + pl(n, 'crédito', 'créditos'); }],
+    [/^Empty counts as ([\d.]+)\. Your (GPA|average) weighs each course by its credits\.$/, function (m, n, w) { return 'Vacío cuenta como ' + n + '. Tu ' + avgEs(w) + ' pesa cada materia según sus créditos.'; }],
+    [/^How many credits this course is worth\. Your (GPA|average) weighs each course by its credits\.$/, function (m, w) { return 'Cuántos créditos vale esta materia. Tu ' + avgEs(w) + ' pesa cada materia según sus créditos.'; }],
+    [R('My average \\({G}\\)'), 'Mi promedio ($1)'],
+    [R('Assumed \\({G}\\)'), 'Supuesta ($1)'],
+    [/^Once the school posts the grade, enter it here \(as posted, e\.g\. (.+)\)\. It replaces the calculation and marks the course finished\.$/, function (m, ex) {
+      return 'Cuando la escuela publique la calificación, captúrala aquí (tal cual, p. ej. ' + orEs(ex) + '). Reemplaza el cálculo y marca la materia como terminada.';
+    }],
+    [/^([\d.]+%?|[A-Z][+−]?)((?:, [\d.]+%?)*) or ([\d.]+\/[\d.]+|[\d.]+%?|[A-Z][+−]?)$/, function (m, a, mid, b) { return a + mid + ' o ' + b; }],
+    [R('Pending at {G}'), 'Pendiente en $1'],
+    [R('Pending at {G} \\(your number\\)'), 'Pendiente en $1 (tu número)'],
+    [R('Pending at {G} \\(assumed\\)'), 'Pendiente en $1 (supuesto)'],
+    [R('Pending at your average \\({G}\\)'), 'Pendiente en tu promedio ($1)'],
+    [R('To get an? {G}'), 'Para sacar $1'],
+    [R('Raw {G} or more'), 'Real $1 o más'],
+    [R('keeps your {G}'), 'mantiene tu $1'],
+    [R('Your {G} is safe'), function (m, g) { return 'Tu ' + g + ' está ' + (/^\d/.test(g) ? 'seguro' : 'segura'); }],
+    [R('{G} for an? {G}'), function (m, a, b) { return a + ' para ' + una(b); }],
+    [R('(\\d+) with an? {G}'), function (m, n, g) { return n + ' con ' + g; }],
+    [R('Not possible \\(needs {G}\\)'), 'No es posible (necesita $1)'],
+    [R('needs {G}'), 'necesita $1'],
+    [R('then needs {G}'), 'luego necesita $1'],
+    [/^Courses with a final of (.+)$/, function (m, b) { return 'Materias con final de ' + I.tr(b); }],
+    [/^Courses with a final (below|worse than) (.+)$/, function (m, w, b) { return 'Materias con final ' + (w === 'below' ? 'menor que ' : 'peor que ') + b; }],
+    [/^Below (.+)$/, 'Menos de $1'], [/^Worse than (.+)$/, 'Peor que $1'],
+    [/^(.+?) · courses below it are flagged at risk$/, function (m, v) { return v + ' · las materias por debajo se marcan en riesgo'; }],
+    [/^Custom (\S+–\S+)$/, 'Personalizado $1'],
+    [R('{G} rounds to {G} in your official (average|GPA)\\.'), function (m, a, b, w) { return a + ' se redondea a ' + b + ' en tu ' + avgEs(w) + ' oficial.'; }],
+    [R('Counts as an? {G} in your official (average|GPA)\\.'), function (m, a, w) { return 'Cuenta como ' + una(a) + ' en tu ' + avgEs(w) + ' oficial.'; }],
+    [/^As the school posted it\. Counts toward your official (average|GPA)\.$/, function (m, w) { return 'Tal como la publicó la escuela. Cuenta para tu ' + avgEs(w) + ' oficial.'; }],
+    [R('The rest counts at {G}, your expected grade\\.'), 'Lo demás cuenta en $1, tu calificación esperada.'],
+    [R('the passing grade of {G}\\.'), 'la calificación aprobatoria de $1.'],
+    [/^(The expected final|Your grade so far) is below the passing grade of (.+)\.$/, function (m, who, v) {
+      return (who === 'The expected final' ? 'La final esperada' : 'Tu calificación hasta ahora') + ' está por debajo de la aprobatoria de ' + v + '.';
+    }],
+    [R('Official grade · {G}'), 'Calificación oficial · $1'],
+    [/^Posted: (.+) \(overrides the calculation\)$/, 'Publicada: $1 (reemplaza el cálculo)'],
+    [R('After (.+): ([\\d.]+)( \\(projected\\))? · term GPA ([\\d.]+)'), function (m, t, v, p, ta) { return 'Después de ' + I.tr(t) + ': ' + v + (p ? ' (proyectado)' : '') + ' · GPA del periodo ' + ta; }],
+    [R('They count at {G} in projections until you add them\\.'), 'Cuentan en $1 en las proyecciones hasta que las agregues.'],
+    [/^For terms you haven’t started: how many courses you expect\. They count at (\S+) in projections until you add them\.$/,
+      'Para periodos que no has empezado: cuántas materias esperas. Cuentan en $1 en las proyecciones hasta que las agregues.'],
+    [/^(\d+) more planned courses?, assumed at (\S+) until you add (?:it|them)\.$/, function (m, n, v) {
+      return n + ' ' + pl(n, 'materia planeada más', 'materias planeadas más') + ', supuestas en ' + v + ' hasta que las agregues.';
+    }],
+    [R('The rounded final is {G} either way\\.'), 'La final redondeada es $1 de cualquier forma.'],
+    [R('The final is {G} either way\\.'), 'La final es $1 de cualquier forma.'],
+    [R('The rounded final changes: {G} with the best guess, {G} with the alternative\\.'), 'La final redondeada cambia: $1 con la mejor estimación, $2 con la alternativa.'],
+    [R('The rounded final is {G} now, {G} with option B\\.'), 'La final redondeada es $1 ahora y $2 con la opción B.']
+  ].reverse().forEach(function (p) { I.ES_PATTERNS.unshift(p); });
 })(typeof I18N !== 'undefined' ? I18N : (typeof module === 'object' ? require('./i18n.js') : null));

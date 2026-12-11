@@ -2,14 +2,15 @@
    layer can be added later without touching the screens.
    Loads in the browser as window.Store and in Node with require('./store.js'). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.Store = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./grades.js'));
+  else root.Store = factory(root.Grades);
+})(typeof self !== 'undefined' ? self : this, function (G) {
   'use strict';
 
   var DATA_KEY = 'aceit.data';
   var PREFIX = 'aceit.';
-  var SCHEMA_VERSION = 4;
+  var SCHEMA_VERSION = 5;
+  var OLDER_VERSION = 4;    // what 1.0 and 1.0.1 read
   var APP_ID = 'ace-it';
 
   // localStorage in the browser; an in-memory stand-in in Node or if storage is blocked.
@@ -57,7 +58,7 @@
   }
 
   function freshData() {
-    return { schemaVersion: SCHEMA_VERSION, onboarded: false, settings: defaultSettings(), terms: [], courses: [], reminders: [] };
+    return { schemaVersion: SCHEMA_VERSION, onboarded: false, grading: G.presetGrading('mx'), settings: defaultSettings(), terms: [], courses: [], reminders: [] };
   }
 
   // ---------- migrations ----------
@@ -95,7 +96,13 @@
       return d;
     },
     // Absences per course ({ limit, count }); nothing to convert, courses start untracked.
-    function v3to4(d) { return d; }
+    function v3to4(d) { return d; },
+    // Grading systems (1.1): everyone so far used Mexico's 0-10, so that's what they keep.
+    // Courses may carry credits (only saved when set).
+    function v4to5(d) {
+      if (!d.grading) d.grading = G.presetGrading('mx');
+      return d;
+    }
   ];
 
   function migrate(raw) {
@@ -189,6 +196,7 @@
       altGrading: mode === 'weighted' ? alt : null,
       note: note,
       absences: normAbsences(c.absences),
+      credits: isNum(c.credits) && c.credits > 0 ? Math.min(99, Math.round(c.credits * 100) / 100) : undefined,
       expectedPending: numOrNull(c.expectedPending),
       single: { expected: numOrNull(s.expected), low: numOrNull(s.low), high: numOrNull(s.high) },
       adjustments: normAdjustments(c.adjustments),
@@ -237,9 +245,12 @@
         createdAt: isNum(r.createdAt) ? r.createdAt : 0
       };
     });
+    // A course without credits has no credits key at all, so it reads exactly as 1.0.1 saved it.
+    courses.forEach(function (c) { if (c.credits === undefined) delete c.credits; });
     return {
       schemaVersion: SCHEMA_VERSION,
       onboarded: d.onboarded === true || terms.length > 0,
+      grading: G.normGrading(d.grading),
       settings: settings,
       terms: terms,
       courses: courses,
@@ -294,13 +305,32 @@
 
   // ---------- backup files ----------
 
+  // Data in the form 1.0 and 1.0.1 read (schema 4), when it uses nothing they don't know:
+  // Mexico 0-10 and no credits. Otherwise null (it needs 1.1). Used for iCloud and backup files,
+  // so a device or backup on the older app keeps working for everyone still on Mexico 0-10.
+  function usesOnlyOlder(d) {
+    return !!d && (!d.grading || d.grading.preset === 'mx') &&
+      !(d.courses || []).some(function (c) { return c && isNum(c.credits); });
+  }
+  function forOlder(d) {
+    if (!usesOnlyOlder(d)) return null;
+    var c = JSON.parse(JSON.stringify(d));
+    delete c.grading;
+    (c.courses || []).forEach(function (x) { delete x.credits; });
+    c.schemaVersion = OLDER_VERSION;
+    return c;
+  }
+  // As saved for sharing: the older form when possible, else the full one.
+  function portable(d) { return forOlder(d) || d; }
+
   function exportBackup(data) {
+    var p = portable(data);
     return JSON.stringify({
       app: APP_ID,
       kind: 'backup',
-      schemaVersion: SCHEMA_VERSION,
+      schemaVersion: p.schemaVersion || SCHEMA_VERSION,
       exportedAt: new Date().toISOString(),
-      data: data
+      data: p
     }, null, 2);
   }
 
@@ -346,6 +376,10 @@
 
   return {
     SCHEMA_VERSION: SCHEMA_VERSION,
+    OLDER_VERSION: OLDER_VERSION,
+    usesOnlyOlder: usesOnlyOlder,
+    forOlder: forOlder,
+    portable: portable,
     uid: uid,
     defaultTiers: defaultTiers,
     defaultSettings: defaultSettings,

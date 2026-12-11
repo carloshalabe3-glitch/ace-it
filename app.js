@@ -6,6 +6,7 @@
   var APP_VERSION = '1.2';
 
   var data = S.load();
+  G.setSystem(data.grading);
 
   // ---------- language ----------
   // English is written here; i18n.js turns what reaches the screen into the chosen language.
@@ -141,12 +142,12 @@
       return;
     }
     var endRaw = rawEl.textContent, endFin = finEl ? finEl.textContent : '';
-    var startFin = finEl ? G.fmtFinal(G.roundFinal(from, t)) : '';
+    var startFin = finEl ? finTxt(G.roundFinal(from, t)) : '';
     function show(v, exact) {
       if (fmt === 'avg') { rawEl.textContent = G.fmtAvg(v); return; }
       var q = exact ? v : cut2(v);
-      rawEl.textContent = G.fmtRaw(q, t);
-      if (finEl) finEl.textContent = G.fmtFinal(G.roundFinal(q, t));
+      rawEl.textContent = rawTxt(q, t);
+      if (finEl) finEl.textContent = finTxt(G.roundFinal(q, t));
     }
     show(from, true);
     var t0 = 0, dur = 700;
@@ -200,7 +201,7 @@
     var cells = '';
     if (one && one.now && isNum(one.now.fin)) {
       var wasFin = one.was && isNum(one.was.fin) ? one.was.fin : null;
-      cells += impactCell(one.now.done ? 'Final' : 'Expected', wasFin, one.now.fin, G.fmtFinal);
+      cells += impactCell(one.now.done ? 'Final' : 'Expected', wasFin, one.now.fin, SY().isMx ? G.fmtFinal : finTxt);   // "A−" with letters
     }
     if (differs(a.official, b.official) && isNum(b.official)) cells += impactCell('Cumulative', a.official, b.official, G.fmtAvg);
     else if (isNum(b.projected)) cells += impactCell('Projected', a.projected, b.projected, G.fmtAvg);
@@ -235,8 +236,88 @@
     if (t.kind === 'summer') return 'Summer' + (t.year ? ' ' + t.year : '');
     return 'Semester' + (t.number ? ' ' + t.number : '');
   }
-  function assumed() { return G.defaultAssumed(data.settings); }
+  // The grade a course with nothing yet is assumed to get (inside units, like every saved grade).
+  function assumed() { return G.assumedGrade(data.settings); }
   function result(c, weights) { return G.computeCourse(c, { assumed: assumed(), weights: weights }); }
+
+  // ---------- grading system (Mexico 0-10 unless picked otherwise) ----------
+  // Grades are saved 0-10 inside; these show them in the system's own numbers. In Mexico each one
+  // is exactly what the app always showed.
+  function SY() { return G.system(); }
+  function useGrading() { G.setSystem(data.grading); }
+  function finTxt(f) { return G.finalLabel(f); }                    // "9", "92", "A−", "2.3"
+  function rawTxt(raw, t) { return G.fmtRaw(raw, t) + G.unitOf(); } // "9.62", "92.4%"
+  function sc(x, d) { return G.fmtScore(x, d); }                    // a grade typed or shown, no rounding
+  // Average units: goals, the assumed grade for future courses, What if's slider.
+  function ptsTxt(p, d) { return SY().gpa ? G.fmtNum(p, d == null ? 2 : d) : sc(p, d); }
+  function ptsFromText(text) {
+    var v = num(text);
+    if (!isNum(v)) return v;
+    if (SY().gpa) return v >= 0 && v <= SY().maxPoints ? v : NaN;
+    var x = G.fromScale(v);
+    return isNum(x) ? x : NaN;
+  }
+  // A grade typed in a number box (passing grade...): the system's own numbers.
+  function gradeFromText(text) {
+    var v = num(text);
+    if (!isNum(v)) return v;
+    var x = G.fromScale(v);
+    return isNum(x) ? x : NaN;
+  }
+  // "0 to 10", "0 to 100", "6 to 1": the scale in words, best last.
+  function scaleText() { var s = SY(); return s.isMx ? '0 to 10' : G.fmtNum(s.worst, 2) + ' to ' + G.fmtNum(s.best, 2); }
+  function outOfText() { var s = SY(); return s.isMx ? 'out of 10' : s.high ? 'out of ' + G.fmtNum(s.best, 2) : 'on the ' + scaleText() + ' scale'; }
+  function avgWord() { return SY().gpa ? 'GPA' : 'average'; }
+  // Try grades slides in steps of 0.1 in Mexico, 1 in percent, 0.1 in 0-20 and Germany.
+  function tryStep() { var s = SY(); return s.isMx ? 0.1 : (s.span > 20 ? 1 : 0.1) * 10 / s.span; }
+  function tryRound(x) {
+    if (SY().isMx) return Math.round(x * 10) / 10;
+    var st = tryStep();
+    return Math.round(Math.round(x / st) * st * 1e9) / 1e9;
+  }
+  // Bonus points as shown and typed: in the system's own numbers (always toward the better grade).
+  function adjTxt(p) { return SY().isMx ? G.fmtNum(p) : G.fmtNum(G.deltaToScale(p), 2); }
+  function postedTxt(c) {
+    if (SY().isMx) return G.fmtNum(c.posted, 4);
+    var t = sc(c.posted, 4) + G.unitOf();
+    return SY().letters ? t + ' · ' + finTxt(G.roundFinal(c.posted, thr(c))) : t;
+  }
+  function postedExamples() {
+    var s = SY();
+    if (s.isMx) return '9 or 9.47';
+    if (s.letters) return '92, 92.4 or ' + s.letters[1].l;
+    return finTxt(G.roundFinal(9, 5)) + ' or ' + G.fmtNum(s.toD(9.47), Math.max(1, s.stepDec + 1));
+  }
+  // How to type a grade, in the system's terms.
+  function ptsExample() { return SY().best === 100 && SY().worst === 0 ? '46/50' : '17/20'; }
+  function gradePH() { return SY().isMx ? '8.9 or 17/20' : G.fmtNum(SY().toD(8.9), 1) + ' or ' + ptsExample(); }
+  function gradeHint() {
+    var s = SY();
+    if (s.isMx) return 'Out of 10, or as points like 17/20.';
+    if (s.letters) return 'Out of ' + G.fmtNum(s.best, 2) + ', as points like ' + ptsExample() + ', or a letter.';
+    if (s.high) return 'Out of ' + G.fmtNum(s.best, 2) + ', or as points like ' + ptsExample() + '.';
+    return G.fmtNum(s.best, 2) + ' is the best grade, ' + G.fmtNum(s.worst, 2) + ' the lowest. Or points like ' + ptsExample() + '.';
+  }
+  function gradeBad() {
+    return SY().isMx ? 'Use 0 to 10, or points like 17/20.' : 'Use ' + scaleText() + ', or points like ' + ptsExample() + (SY().letters ? ', or a letter.' : '.');
+  }
+  function gradeRangeErr() { return SY().isMx ? 'Enter a grade from 0 to 10' : 'Enter a grade from ' + scaleText(); }
+  function thatIs(p) { return 'That’s ' + sc(p.score, 4) + G.unitOf() + ' ' + (SY().isMx ? 'out of 10' : outOfText()) + '.'; }
+  // A typed grade as a short label: "17/20", "A−", "8.9", "89".
+  function scoreLabel(p) { return isNum(p.max) ? G.fmtNum(p.points, 4) + '/' + G.fmtNum(p.max, 4) : p.letter ? p.letter : sc(p.score, 4); }
+  // A grade still needed, never short: "9.44", "85.1".
+  function needTxt(x) { return SY().isMx ? ceil2(x) : G.fmtNeed(x) + G.unitOf(); }
+  // A goal's needed average (average units).
+  function needPtsTxt(x) { return SY().isMx || SY().gpa ? ceil2(x) : G.fmtNeed(x); }
+  // "a 9", "an 8", "an A", "an 80", "a B+".
+  function aFin(f) { var t = finTxt(f); return (/^(8|11|18|A|E|F)/.test(t) ? 'an ' : 'a ') + t; }
+  // The next target above a final (a whole grade up in Mexico, the next letter...), or null.
+  function nextUp(f) {
+    if (SY().isMx) return f < 10 ? f + 1 : null;
+    var L = SY().ladder;
+    for (var i = 0; i < L.length; i++) if (L[i] > f + 1e-9) return L[i];
+    return null;
+  }
   function thr(c) { return G.courseThreshold(c); }
   function cssEsc(v) { return window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, '\\$&'); }
   function isFinal(c) { return c.done || isNum(c.posted); }
@@ -250,9 +331,297 @@
   // "9.62 → 10", or with no rounding just "9.62".
   function expText(raw, t) {
     if (!isNum(raw)) return '–';
-    return t === 0 ? G.fmtFinal(G.roundFinal(raw, 0)) : G.fmtRaw(raw, t) + ' → ' + G.roundFinal(raw, t);
+    return t === 0 && !SY().letters ? finTxt(G.roundFinal(raw, 0)) : rawTxt(raw, t) + ' → ' + finTxt(G.roundFinal(raw, t));
   }
-  function ruleText(t) { return t === 6 ? 'Rounds up from .6' : t === 0 ? 'No rounding' : 'Rounds up from .5'; }
+  // Where a rule starts rounding, as typed after "from": ".5" in Mexico, ".05" with steps of 0.1.
+  function ruleAt(t) { var x = G.fmtNum(SY().isMx ? t / 10 : SY().step * t / 10, 3); return x.replace(/^0\./, '.'); }
+  // "Up" is toward the better grade; where the best grade is the lowest number, it says so.
+  function ruleText(t) {
+    if (t === 0) return 'No rounding';
+    return (SY().isMx || SY().high ? 'Rounds up from ' : 'Rounds to the better grade from ') + ruleAt(t);
+  }
+  function ruleTitle(t) {
+    if (t === 0) return 'No rounding';
+    return (SY().isMx || SY().high ? 'Round up from ' : 'Round to the better grade from ') + ruleAt(t);
+  }
+  function ruleSeg(short) {
+    return [{ val: 5, label: (short ? '' : 'From ') + ruleAt(5) }, { val: 6, label: (short ? '' : 'From ') + ruleAt(6) },
+      { val: 0, label: short ? 'Off' : 'None', aria: 'No rounding' }];
+  }
+  // Examples of a rule in the system's own numbers: "89.5% becomes 90% (A−)".
+  function ruleExample(t, sentence) {
+    var s = SY();
+    if (s.isMx) {
+      if (sentence) return t === 6 ? '8.6 becomes 9, and 8.5 stays 8.' : t === 0 ? '8.76 stays 8.76. Nothing is rounded.' : '8.5 becomes 9, and 9.49 stays 9.';
+      return t === 6 ? '8.6 becomes 9, 8.5 stays 8' : t === 0 ? '8.76 stays 8.76' : '8.5 becomes 9, 9.49 stays 9, 9.5 becomes 10';
+    }
+    var d = s.step * (s.high ? 1 : -1), u = G.unitOf();
+    // A final near the top: the second letter's cutoff (A−), else about 88% of the way up.
+    var B = s.letters ? s.worst + Math.ceil((s.letters[1].min - s.worst) / d - 1e-9) * d : s.worst + Math.round((s.toD(8.8) - s.worst) / d) * d;
+    var dd = Math.max(2, s.stepDec + 1);
+    var raw = function (x) { return G.fmtNum(x, dd) + u; };
+    var fin = function (x) {
+      var f = G.roundFinal(s.fromD(x), t);
+      return G.fmtNum(s.toD(f), t === 0 ? dd : s.stepDec) + u + (s.letters ? ' (' + finTxt(f) + ')' : '');
+    };
+    var out;
+    if (t === 0) { var x0 = B - d * 0.12; out = raw(x0) + ' stays ' + fin(x0); }
+    else {
+      var up = B - d + d * t / 10, below = up - d / 100 * (s.span > 20 ? 1 : 1);
+      if (s.stepDec >= 1) below = up - d / 10;
+      out = raw(up) + ' becomes ' + fin(up) + '; ' + raw(below) + ' becomes ' + fin(below);
+    }
+    return out + (sentence ? '.' : '');
+  }
+  // ---------- picking a grading system ----------
+  var GRADING_NAMES = { mx: 'Mexico 0–10', us: 'United States', pct: 'Percent 0–100', g20: '0–20', de: 'Germany 1–6', custom: 'Custom' };
+  var GRADING_SUBS = {
+    mx: '10 is the best grade. Finals are whole numbers.',
+    us: 'Percent, letters A to F, and a GPA by credits.',
+    pct: '100 is the best grade.',
+    g20: 'France, Peru and more. 20 is the best grade.',
+    de: '1 is the best grade, 4 passes.',
+    custom: 'Your own lowest and highest grade, rounding and letters.'
+  };
+  function gradingName(g) {
+    var n = G.normGrading(g);
+    return n.preset === 'custom' ? 'Custom ' + G.fmtNum(n.worst, 2) + '–' + G.fmtNum(n.best, 2) : GRADING_NAMES[n.preset];
+  }
+  // A goal (average units) in another system: the grade it stands for keeps its place.
+  // With a GPA, points between two letters map to grades between their cutoffs (3.5 sits halfway
+  // between B+ and A−), so goals stay apart.
+  function convertPts(p, fromG, toG) {
+    if (!isNum(p)) return p;
+    var grade = withSystem(fromG, function () {
+      var L = G.system().gpa ? G.system().letters : null;   // best first
+      if (!L) return p;
+      if (p >= L[0].gpa) return L[0].at;
+      for (var i = 1; i < L.length; i++) {
+        var hi = L[i - 1], lo = L[i];
+        if (p >= lo.gpa - 1e-9) return hi.gpa - lo.gpa < 1e-9 ? lo.at : lo.at + (p - lo.gpa) / (hi.gpa - lo.gpa) * (hi.at - lo.at);
+      }
+      return L[L.length - 1].at;
+    });
+    return withSystem(toG, function () {
+      var L = G.system().gpa ? G.system().letters : null;
+      if (!L) return Math.round(grade * 1e6) / 1e6;
+      if (grade >= L[0].at - 1e-9) return L[0].gpa;
+      for (var i = 1; i < L.length; i++) {
+        var hi = L[i - 1], lo = L[i];
+        if (grade >= lo.at - 1e-9) return Math.round((lo.gpa + (grade - lo.at) / (hi.at - lo.at) * (hi.gpa - lo.gpa)) * 100) / 100;
+      }
+      return L[L.length - 1].gpa;
+    });
+  }
+  // Moves everything to another system. Grades are saved the same in every system, so they
+  // just show in the new one (a 9 out of 10 is 90%); goals keep the grade they stood for.
+  function switchGrading(g, passing, threshold) {
+    var from = G.normGrading(data.grading), to = G.normGrading(g);
+    var tiers = data.settings.tiers;
+    tiers.forEach(function (t) { t.target = convertPts(t.target, from, to); });
+    tiers.sort(function (a, b) { return a.target - b.target; });
+    if (isNum(data.settings.futureAssumed)) data.settings.futureAssumed = convertPts(data.settings.futureAssumed, from, to);
+    data.grading = to;
+    // Mexico has no credits; dropping them keeps the data readable by version 1.0.1.
+    if (to.preset === 'mx') data.courses.forEach(function (c) { delete c.credits; });
+    if (isNum(passing)) data.settings.passingGrade = passing;
+    if (threshold === 0 || threshold === 5 || threshold === 6) data.settings.defaultThreshold = threshold;
+    useGrading();
+  }
+  // Letters typed one per line, "A 93 4.0" (points optional): [{l, min, gpa}] or an error.
+  function parseLetters(text, lo, hi) {
+    var out = [], err = null;
+    String(text || '').split(/\n/).forEach(function (line, i) {
+      line = line.trim();
+      if (!line || err) return;
+      var m = /^(\S{1,4})[\s,;]+(-?[\d.]+)(?:[\s,;]+([\d.]+))?$/.exec(line.replace(/\u2212/g, '−'));
+      if (!m || !isNum(+m[2]) || (m[3] && !isNum(+m[3]))) { err = 'Line ' + (i + 1) + ': write a letter, its lowest grade, and its points if any.'; return; }
+      var min = +m[2];
+      if (min < lo || min > hi) { err = 'Line ' + (i + 1) + ': the lowest grade must be from ' + G.fmtNum(lo, 2) + ' to ' + G.fmtNum(hi, 2) + '.'; return; }
+      out.push({ l: m[1], min: min, gpa: m[3] ? +m[3] : null });
+    });
+    if (!err && out.length === 1) err = 'Add at least two letters, or none.';
+    return err ? { error: err } : { letters: out };
+  }
+  // A grading system being picked, in setup or Settings:
+  // { preset, worst, best, step, dec, letters (as typed), credits }.
+  function gradingDraft(g) {
+    var n = G.normGrading(g);
+    return { preset: n.preset, worst: n.worst, best: n.best, step: n.step, dec: n.dec, letters: lettersText(n), credits: n.credits };
+  }
+  function segVal(root, name) { var o = root.querySelector('[data-seg="' + name + '"] .seg-opt.is-on'); return o ? o.dataset.val : null; }
+  // Copies what was typed in the Custom fields into the draft.
+  function readCustom(root, d) {
+    var lo = root.querySelector('#gsLo');
+    if (!lo) return;
+    d.worst = num(lo.value);
+    d.best = num(root.querySelector('#gsHi').value);
+    d.step = +segVal(root, 'gs-step') || 1;
+    d.dec = +segVal(root, 'gs-dec');
+    d.letters = root.querySelector('#gsLetters').value;
+    d.credits = root.querySelector('[data-sw="gs-credits"]').checked;
+  }
+  // The draft as a grading system: { grading } or { error }.
+  function draftGrading(d) {
+    if (d.preset !== 'custom') return { grading: G.presetGrading(d.preset) };
+    var lo = d.worst, hi = d.best;
+    if (!isNum(lo) || !isNum(hi)) return { error: 'Enter the lowest and the best grade.' };
+    if (Math.abs(hi - lo) < 1) return { error: 'The lowest and the best grade must be at least 1 apart.' };
+    if (Math.abs(hi - lo) > 1000) return { error: 'Use a scale of up to 1000.' };
+    var L = parseLetters(d.letters, Math.min(lo, hi), Math.max(lo, hi));
+    if (L.error) return { error: L.error };
+    var letters = L.letters.length ? L.letters : null;
+    var g = G.normGrading({
+      preset: 'custom', worst: lo, best: hi, step: d.step, dec: d.dec, credits: !!d.credits, defCredits: 3,
+      letters: letters, gpa: !!letters && letters.every(function (x) { return isNum(x.gpa); })
+    });
+    // A custom 0 to 10 with steps of 1 and nothing else is just Mexico's.
+    if (g.worst === 0 && g.best === 10 && g.step === 1 && !g.letters && !g.credits && g.dec === 2) g = G.presetGrading('mx');
+    return { grading: g };
+  }
+  // Runs fn with another system in place, then puts back the one that was in place.
+  function withSystem(g, fn) {
+    var prev = G.system().grading;
+    G.setSystem(g);
+    try { return fn(); } finally { G.setSystem(prev); }
+  }
+  // The usual passing grade of a system (inside units): its own, or 60% of the way up.
+  function usualPass(g) {
+    var n = G.normGrading(g), p = G.PRESETS[n.preset];
+    var d = p ? p.pass : n.worst + (n.best - n.worst) * 0.6;
+    if (!p) d = n.worst + Math.round((d - n.worst) / n.step) * n.step;
+    return withSystem(n, function () { return Math.round(G.system().fromD(d) * 1e6) / 1e6; });
+  }
+  // Default goals in a system's average units, by goal id.
+  function defaultTargets(g) {
+    return withSystem(g, function () {
+      var out = {};
+      S.defaultTiers().forEach(function (t, i) {
+        out[t.id] = SY().gpa ? Math.round(SY().maxPoints * [0.75, 0.875, 0.925, 0.975][i] * 10) / 10 : t.target;
+      });
+      return out;
+    });
+  }
+  function gradingChoicesHTML(d, act) {
+    return G.PRESET_IDS.concat('custom').map(function (id) {
+      return '<button class="choice' + (d.preset === id ? ' is-on' : '') + '" data-act="' + act + '" data-val="' + id + '" aria-pressed="' + (d.preset === id) + '">' +
+        '<b>' + esc(GRADING_NAMES[id]) + '</b><small>' + esc(GRADING_SUBS[id]) + '</small></button>';
+    }).join('') + (d.preset === 'custom' ? customGradingHTML(d) : '');
+  }
+  function customGradingHTML(d) {
+    var n = function (x) { return isNum(x) ? G.fmtNum(x, 3) : ''; };
+    return '<div class="gs-custom">' +
+      '<div class="field-pair"><div class="field"><label for="gsLo">Lowest grade</label><input type="text" inputmode="decimal" id="gsLo" value="' + n(d.worst) + '"></div>' +
+      '<div class="field"><label for="gsHi">Best grade</label><input type="text" inputmode="decimal" id="gsHi" value="' + n(d.best) + '"></div></div>' +
+      '<p class="field-hint" style="margin:-0.5rem 0.9rem 1rem">The best grade can be the smaller number, like 1 in Germany.</p>' +
+      '<div class="field"><span class="field-label">Finals round to steps of</span>' + segHTML('gs-step', [{ val: 1, label: '1' }, { val: 0.5, label: '0.5' }, { val: 0.1, label: '0.1' }], d.step) + '</div>' +
+      '<div class="field"><span class="field-label">Decimals shown for grades</span>' + segHTML('gs-dec', [{ val: 0, label: '0' }, { val: 1, label: '1' }, { val: 2, label: '2' }], d.dec) + '</div>' +
+      '<div class="field"><label for="gsLetters">Letters <span class="opt">optional</span></label>' +
+      '<textarea id="gsLetters" rows="4" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="A 90 4.0&#10;B 80 3.0&#10;C 70 2.0&#10;F 0 0">' + esc(d.letters || '') + '</textarea>' +
+      '<p class="field-hint">One per line: the letter, its lowest grade, and its grade points if your school has a GPA.</p></div>' +
+      '<div class="field-inline"><span>Credits for each course</span>' + switchHTML('gs-credits', d.credits) + '</div></div>';
+  }
+  // A passing grade in a system's own terms: "6", "60% · D−", "4".
+  function passTxt(p) {
+    if (SY().isMx) return G.fmtNum(p);
+    var L = G.letterOf(p);
+    return sc(p, 4) + G.unitOf() + (L ? '\u00a0·\u00a0' + L.l : '');   // kept on one line
+  }
+  // Reads a passing grade typed in a system: inside units, or null.
+  function readPass(text) {
+    if (SY().isMx) { var v = num(text); return v === null || isNaN(v) || v < 0 || v > 10 ? null : v; }
+    var p = G.parseScore(text);
+    return p && !isNum(p.max) ? p.score : null;
+  }
+  // The rounding choice that fits a system: setup's big buttons.
+  function ruleChoicesHTML(cur, act) {
+    return [5, 6, 0].map(function (t) {
+      return '<button class="choice' + (cur === t ? ' is-on' : '') + '" data-act="' + act + '" data-val="' + t + '"><b>' + esc(ruleTitle(t)) + '</b><small>' + esc(ruleExample(t)) + '</small></button>';
+    }).join('');
+  }
+
+  function goalsText() {
+    var s = SY();
+    if (s.isMx) return 'Each goal is checked against your unrounded cumulative average. 9.47 doesn’t reach 9.5.';
+    if (s.gpa) return 'Each goal is a GPA, checked against your cumulative GPA, unrounded. 3.49 doesn’t reach 3.5.';
+    var a = s.high ? 9.47 : 9.53, b = 9.5;
+    return 'Each goal is checked against your unrounded cumulative average. ' + G.fmtNum(s.toD(a), 3) + ' doesn’t reach ' + G.fmtNum(s.toD(b), 3) + '.';
+  }
+  function targetsErr() {
+    var s = SY();
+    return s.isMx ? 'Targets go from 0 to 10.' : s.gpa ? 'Targets go from 0 to ' + G.fmtNum(s.maxPoints, 2) + '.' : 'Targets go from ' + scaleText() + '.';
+  }
+
+  function gradingSheet() {
+    var cur = G.normGrading(data.grading), d = gradingDraft(cur);
+    var passing = data.settings.passingGrade, threshold = data.settings.defaultThreshold, passTouched = false;
+    var native = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
+    openSheet('<h2>Grading system</h2><p class="sheet-text">Your grades stay the same and show in the new system: a 9 out of 10 becomes 90%. Goals move to match.</p>' +
+      '<div id="gsChoices"></div>' +
+      '<div class="field"><label for="gsPass">Passing grade</label><input type="text" id="gsPass" autocorrect="off" autocapitalize="characters" spellcheck="false"><p class="field-hint">Courses heading below it get flagged.</p></div>' +
+      '<div class="field"><span class="field-label">Default rounding</span><div id="gsRule"></div></div>' +
+      (native ? '<p class="field-hint">Another iPhone or iPad on version 1.0.1 pauses iCloud sync until it updates.</p>' : '') +
+      '<div class="field-error" data-main></div>' +
+      '<div class="sheet-actions"><button class="btn" data-act="cancel">Cancel</button><button class="btn btn-primary" data-act="save">Save</button></div>', function (bd) {
+      var sys = cur;
+      // Redraws what depends on the system: the passing grade (until typed in) and the rounding.
+      function deps() {
+        readCustom(bd, d);
+        var r = draftGrading(d);
+        // Letters half typed: still show the numbers for the scale itself.
+        if (r.error && d.preset === 'custom') r = draftGrading(Object.assign({}, d, { letters: '' }));
+        if (r.grading) sys = r.grading;
+        withSystem(sys, function () {
+          var inp = q(bd, '#gsPass');
+          if (!passTouched) inp.value = SY().isMx ? G.fmtNum(passing) : sc(passing, 4);
+          inp.setAttribute('inputmode', SY().letters ? 'text' : 'decimal');
+          q(bd, '#gsRule').innerHTML = segHTML('gs-rule', ruleSeg(false), threshold) + '<p class="field-hint">' + esc(ruleExample(threshold, true)) + '</p>';
+        });
+      }
+      function drawChoices() { q(bd, '#gsChoices').innerHTML = gradingChoicesHTML(d, 'gs-pick'); }
+      bd._acts['gs-pick'] = function (el) {
+        readCustom(bd, d);
+        if (d.preset === el.dataset.val) return;
+        d.preset = el.dataset.val;
+        drawChoices();
+        var r = draftGrading(d);
+        if (r.grading) { passing = usualPass(r.grading); passTouched = false; }
+        deps();
+      };
+      bd._segs['gs-rule'] = function (v) { threshold = +v; deps(); };
+      bd._segs['gs-step'] = function () { if (!passTouched) passing = usualPass(draftGrading((readCustom(bd, d), d)).grading || sys); deps(); };
+      bd._segs['gs-dec'] = function () { deps(); };
+      bd.addEventListener('input', function (e) {
+        if (e.target.id === 'gsPass') { passTouched = true; return; }
+        if (e.target.id === 'gsLo' || e.target.id === 'gsHi' || e.target.id === 'gsLetters') {
+          readCustom(bd, d);
+          var r = draftGrading(d);
+          if (r.error) r = draftGrading(Object.assign({}, d, { letters: '' }));
+          if (r.grading && !passTouched) passing = usualPass(r.grading);
+          deps();
+        }
+      });
+      bd._acts.save = function () {
+        readCustom(bd, d);
+        var r = draftGrading(d);
+        if (r.error) { setErr(bd, r.error); return; }
+        var pass = withSystem(r.grading, function () { return readPass(val(bd, '#gsPass')); });
+        if (pass === null) { setErr(bd, withSystem(r.grading, function () { return 'Enter a passing grade from ' + scaleText() + '.'; })); return; }
+        closeSheet(bd);
+        if (JSON.stringify(r.grading) === JSON.stringify(cur) && pass === data.settings.passingGrade && threshold === data.settings.defaultThreshold) return;
+        switchGrading(r.grading, pass, threshold);
+        ui.whatIf = null;
+        seen = {};
+        lastSnap = null;
+        commit();
+      };
+      drawChoices();
+      deps();
+    });
+  }
+  function lettersText(g) {
+    return (g && g.letters || []).map(function (x) { return x.l + ' ' + G.fmtNum(x.min, 2) + (isNum(x.gpa) ? ' ' + x.gpa.toFixed(1) : ''); }).join('\n');
+  }
 
   // ---------- HTML pieces ----------
 
@@ -263,9 +632,9 @@
     var fin = G.roundFinal(raw, t);
     // A whole projection is its own final: just the tile. (A course's grade passes
     // `always`: when it has a raw grade, the raw always shows, "10.00 → 10".)
-    var whole = t === 0 || (!always && Math.abs(raw - fin) < 1e-9);
+    var whole = (t === 0 && !SY().letters) || (!always && Math.abs(raw - fin) < 1e-9);
     return '<span class="pair ' + (cls || '') + '"' + (key ? countAttr(key, raw, 'pair', t) : '') + '>' +
-      (whole ? '' : '<span class="raw">' + G.fmtRaw(raw, t) + '</span>' + ARROW + '<span class="sr-only"> rounds to </span>') + '<b class="fin">' + G.fmtFinal(fin) + '</b></span>';
+      (whole ? '' : '<span class="raw">' + rawTxt(raw, t) + '</span>' + ARROW + '<span class="sr-only"> rounds to </span>') + '<b class="fin">' + finTxt(fin) + '</b></span>';
   }
   // A course's grade, shown one way everywhere: raw → rounded ("9.62 → 10"), or just
   // the final when there's no raw grade (an official final typed in, nothing to add up).
@@ -273,7 +642,7 @@
     var g = G.shownGrade(c, r);
     if (!isNum(g.final)) return pairHTML(null);
     if (isNum(g.raw)) return pairHTML(g.raw, thr(c), cls, key, true);
-    return '<span class="pair ' + (cls || '') + '"' + (key ? countAttr(key, g.final, 'pair', thr(c)) : '') + '><b class="fin">' + G.fmtFinal(g.final) + '</b></span>';
+    return '<span class="pair ' + (cls || '') + '"' + (key ? countAttr(key, g.final, 'pair', thr(c)) : '') + '><b class="fin">' + finTxt(g.final) + '</b></span>';
   }
   function avgHTML(key, v) { return '<span' + countAttr(key, v) + '>' + G.fmtAvg(v) + '</span>'; }
 
@@ -747,6 +1116,7 @@
   }
 
   function renderAll() {
+    useGrading();
     projMemo = null;
     endMorph();
     refreshUserText();
@@ -949,29 +1319,29 @@
     // Hero: the cumulative average
     h += '<section class="hero">';
     if (s.official != null) {
-      h += '<div class="hero-label">Cumulative average</div><div class="hero-value">' + avgHTML('cum', s.official) + '</div>' +
+      h += '<div class="hero-label">' + (SY().gpa ? 'Cumulative GPA' : 'Cumulative average') + '</div><div class="hero-value">' + avgHTML('cum', s.official) + '</div>' +
         '<div class="hero-sub">Official · ' + plural(s.officialCount, 'finished course') + '</div>';
       if (s.remaining > 0) {
         h += '<div class="hero-split"><div><div class="hero-label">Projected</div><div class="hero-small">' + avgHTML('proj', s.projected) + '</div></div>' +
-          '<div><div class="hero-label">Possible range</div><div class="hero-small">' + avgHTML('lo', s.worst) + '–' + avgHTML('hi', s.best) + '</div></div></div>';
+          '<div><div class="hero-label">Possible range</div><div class="hero-small">' + (SY().isMx || SY().high || SY().gpa ? avgHTML('lo', s.worst) + '–' + avgHTML('hi', s.best) : avgHTML('hi', s.best) + '–' + avgHTML('lo', s.worst)) + '</div></div></div>';
       }
     } else if (s.projected != null) {
-      h += '<div class="hero-label">Projected average</div><div class="hero-value">' + avgHTML('proj', s.projected) + '</div>' +
+      h += '<div class="hero-label">' + (SY().gpa ? 'Projected GPA' : 'Projected average') + '</div><div class="hero-value">' + avgHTML('proj', s.projected) + '</div>' +
         '<div class="hero-sub">No finished courses yet · ' + plural(s.inProgress, 'course') + ' in progress</div>';
     } else {
-      h += '<div class="hero-label">Cumulative average</div><div class="hero-empty">No grades yet</div>' +
-        '<div class="hero-sub">Add courses to a term to see your average here.</div>';
+      h += '<div class="hero-label">' + (SY().gpa ? 'Cumulative GPA' : 'Cumulative average') + '</div><div class="hero-empty">No grades yet</div>' +
+        '<div class="hero-sub">' + (SY().gpa ? 'Add courses to a term to see your GPA here.' : 'Add courses to a term to see your average here.') + '</div>';
     }
     h += '</section>';
 
     if (s.denominator > 0) {
       var parts = [];
       if (s.inProgress) parts.push(plural(s.inProgress, 'course') + ' in progress at expected finals');
-      if (s.future) parts.push(plural(s.future, 'future course') + ' at ' + G.fmtNum(s.assumed) + ' (assumed)');
+      if (s.future) parts.push(plural(s.future, 'future course') + ' at ' + ptsTxt(s.assumed) + ' (assumed)');
       if (parts.length) h += tipHTML('projected', 'Projected: ' + esc(parts.join(', ')) + '.', 'overview');
     }
     if (s.inProgress > 0 || s.future > 0) {
-      h += '<button class="btn btn-block whatif-open" data-act="open-whatif" data-morph-id="whatif">' + icon('target') + 'What if…<small>Try grades and see your average</small></button>';
+      h += '<button class="btn btn-block whatif-open" data-act="open-whatif" data-morph-id="whatif">' + icon('target') + 'What if…<small>' + (SY().gpa ? 'Try grades and see your GPA' : 'Try grades and see your average') + '</small></button>';
     }
 
     h += comingUpHTML();
@@ -1027,8 +1397,8 @@
     var vals = tiers.map(function (t) { return t.target; });
     if (now !== null) vals.push(now);
     if (proj !== null) vals.push(proj);
-    var hi = 10;
-    var lo = Math.max(0, Math.min(9, Math.min.apply(null, vals) - 0.15));
+    var hi = SY().gpa ? SY().maxPoints : 10;
+    var lo = hi === 10 ? Math.max(0, Math.min(9, Math.min.apply(null, vals) - 0.15)) : Math.max(0, Math.min(hi * 0.9, Math.min.apply(null, vals) - hi * 0.015));
     var x = function (v) { return +(clamp01((v - lo) / (hi - lo)) * 100).toFixed(2); };
 
     var info = tiers.map(function (tier) {
@@ -1039,9 +1409,10 @@
         var gap = tier.target * s.denominator - s.officialSum;
         var pts = Math.ceil(gap - 1e-9);
         label = gap <= 1e-9 ? 'Reached' : 'Not reached';
-        if (gap > 1e-9) { kind = 'reachable'; need = 'short by <b class="num">' + pts + '</b> ' + (pts === 1 ? 'point' : 'points'); }
-      } else if ((tier.status === 'track' || tier.status === 'reachable') && tier.remaining > 0 && tier.neededAverage > 0 && tier.neededAverage <= 10 + 1e-9) {
-        need = (whatIf ? 'then needs ' : 'needs ') + '<b class="num">' + ceil2(tier.neededAverage) + '</b>' + ninesText(tier);
+        if (gap > 1e-9 && !SY().isMx) kind = 'reachable';
+        else if (gap > 1e-9) { kind = 'reachable'; need = 'short by <b class="num">' + pts + '</b> ' + (pts === 1 ? 'point' : 'points'); }
+      } else if ((tier.status === 'track' || tier.status === 'reachable') && tier.remaining > 0 && tier.neededAverage > 0 && tier.neededAverage <= hi + 1e-9) {
+        need = (whatIf ? 'then needs ' : 'needs ') + '<b class="num">' + needPtsTxt(tier.neededAverage) + '</b>' + ninesText(tier);
       }
       return { tier: tier, kind: kind, label: label, need: need, x: x(tier.target) };
     });
@@ -1049,7 +1420,7 @@
     var tipParts = [];
     if (now !== null) tipParts.push((whatIf ? 'What-if ' : 'Now ') + G.fmtAvg(now));
     if (proj !== null) tipParts.push('projected ' + G.fmtAvg(proj));
-    if (s.remaining > 0 && isNum(s.worst) && isNum(s.best)) tipParts.push('can finish ' + G.fmtAvg(s.worst) + '–' + G.fmtAvg(s.best));
+    if (s.remaining > 0 && isNum(s.worst) && isNum(s.best)) tipParts.push('can finish ' + (SY().isMx || SY().high || SY().gpa ? G.fmtAvg(s.worst) + '–' + G.fmtAvg(s.best) : G.fmtAvg(s.best) + '–' + G.fmtAvg(s.worst)));
 
     var h = '<div class="gauge chart' + (whatIf ? ' is-whatif' : '') + '"><div class="g-plot"' + (tipParts.length ? ' data-tip="' + esc(tipParts.join(' · ')) + '"' : '') + '><div class="g-track"></div>';
     if (s.remaining > 0 && isNum(s.worst) && isNum(s.best)) {
@@ -1061,21 +1432,21 @@
     if (now !== null) h += '<div class="g-dot g-now" data-slide="now" data-l="' + x(now) + '" style="left:' + x(now) + '%"><b class="g-val num"' + countAttr('g-now', now) + '>' + G.fmtAvg(now) + '</b></div>';
     h += '</div><div class="g-axis">';
     info.forEach(function (g) {
-      h += '<button type="button" class="g-lab" style="left:' + g.x + '%" data-state="goal:' + esc(g.tier.id) + '" data-s="' + g.kind + '" data-tip="' + esc(g.tier.name + ' ' + G.fmtNum(g.tier.target) + ' · ' + g.label) + '">' +
-        goalGlyph(g.kind, g.label) + '<b class="num">' + G.fmtNum(g.tier.target) + '</b><small>' + esc(g.tier.name.split(' ')[0].slice(0, 10)) + '</small></button>';
+      h += '<button type="button" class="g-lab" style="left:' + g.x + '%" data-state="goal:' + esc(g.tier.id) + '" data-s="' + g.kind + '" data-tip="' + esc(g.tier.name + ' ' + ptsTxt(g.tier.target) + ' · ' + g.label) + '">' +
+        goalGlyph(g.kind, g.label) + '<b class="num">' + ptsTxt(g.tier.target) + '</b><small>' + esc(g.tier.name.split(' ')[0].slice(0, 10)) + '</small></button>';
     });
-    if (!tiers.some(function (t) { return t.target > 9.75; })) h += '<span class="g-end num">10</span>';
+    if (!tiers.some(function (t) { return t.target > hi - hi * 0.025; })) h += '<span class="g-end num">' + (hi === 10 && SY().isMx ? '10' : ptsTxt(hi, 2)) + '</span>';
     h += '</div>';
 
     var rows = info.filter(function (g) { return g.need; });
     if (rows.length) {
       h += '<div class="goal-rows">' + rows.map(function (g) {
-        return '<div class="goal-row">' + goalGlyph(g.kind, g.label) + '<span class="goal-name">' + esc(g.tier.name) + '</span><span class="goal-target num">' + G.fmtNum(g.tier.target) + '</span><span class="goal-need">' + g.need + '</span></div>';
+        return '<div class="goal-row">' + goalGlyph(g.kind, g.label) + '<span class="goal-name">' + esc(g.tier.name) + '</span><span class="goal-target num">' + ptsTxt(g.tier.target) + '</span><span class="goal-need">' + g.need + '</span></div>';
       }).join('') + '</div>';
     }
     if (!s.denominator) h += '<p class="hint">Add courses to see where you stand.</p>';
     h += '<div class="sr-only"><table><caption>Goals</caption><tr><th>Goal</th><th>Target</th><th>Status</th><th>Needs</th></tr>' + info.map(function (g) {
-      return '<tr><td>' + esc(g.tier.name) + '</td><td>' + G.fmtNum(g.tier.target) + '</td><td>' + g.label + '</td><td>' + (g.need ? g.need.replace(/<[^>]+>/g, '') : '–') + '</td></tr>';
+      return '<tr><td>' + esc(g.tier.name) + '</td><td>' + ptsTxt(g.tier.target) + '</td><td>' + g.label + '</td><td>' + (g.need ? g.need.replace(/<[^>]+>/g, '') : '–') + '</td></tr>';
     }).join('') + '</table></div></div>';
     return h;
   }
@@ -1130,16 +1501,18 @@
 
   function upNeedHTML(c, it) {
     var r = result(c);
-    var F = G.wholeOf(r.expectedFinal);
+    // Mexico and letter systems keep the whole grade or letter; others keep the grade itself (a 1.4 stays a 1.4).
+    var F = SY().isMx || SY().letters ? G.wholeOf(r.expectedFinal) : r.expectedFinal;
     if (!isNum(F)) return '';
     var opts = { assumed: assumed() };
     var n = G.neededOnItem(c, it.id, F, opts);
     var h = '';
-    if (n.status === 'secured') h += '<small class="up-safe">Your ' + F + ' is safe</small>';
-    else if (n.status === 'needed') h += '<b class="num">' + ceil2(n.score) + '</b><small>keeps your ' + F + '</small>';
-    if (F < 10) {
-      var up = G.neededOnItem(c, it.id, F + 1, opts);
-      if (up.status === 'needed') h += '<small>' + ceil2(up.score) + ' for ' + (F + 1 === 8 ? 'an ' : 'a ') + (F + 1) + '</small>';
+    if (n.status === 'secured') h += '<small class="up-safe">Your ' + finTxt(F) + ' is safe</small>';
+    else if (n.status === 'needed') h += '<b class="num">' + needTxt(n.score) + '</b><small>keeps your ' + finTxt(F) + '</small>';
+    var F1 = nextUp(F);
+    if (isNum(F1)) {
+      var up = G.neededOnItem(c, it.id, F1, opts);
+      if (up.status === 'needed') h += '<small>' + needTxt(up.score) + ' for ' + aFin(F1) + '</small>';
     }
     return h ? '<span class="up-need">' + h + '</span>' : '';
   }
@@ -1256,8 +1629,8 @@
     bd.innerHTML = '<div class="hold-panel"><div class="hold-row" aria-hidden="true">' + row.querySelector('.up-open').innerHTML + '</div>' +
       '<div class="hold-menu" role="menu" aria-label="' + esc(it.name) + '">' +
       '<button class="hold-act" role="menuitem" data-hold="grade"><span>Enter grade</span>' + icon('edit') + '</button></div>' +
-      '<div class="hold-grade"><div class="hg-field"><input class="hg-in" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="8.9 or 17/20" aria-label="Grade for ' + esc(it.name) + '" tabindex="-1">' +
-      '<button type="button" class="hg-save">Save</button></div><p class="hg-hint">Out of 10, or as points like 17/20.</p></div>' +
+      '<div class="hold-grade"><div class="hg-field"><input class="hg-in" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="' + esc(gradePH()) + '" aria-label="Grade for ' + esc(it.name) + '" tabindex="-1">' +
+      '<button type="button" class="hg-save">Save</button></div><p class="hg-hint">' + esc(gradeHint()) + '</p></div>' +
       '</div>';
     document.body.appendChild(bd);
     var panel = bd.querySelector('.hold-panel');
@@ -1283,7 +1656,7 @@
     function save() {
       var p = G.parseScore(inp.value);
       if (!p) {
-        hint.textContent = inp.value.trim() ? 'Use 0 to 10, or points like 17/20.' : 'Type the grade first.';
+        hint.textContent = inp.value.trim() ? gradeBad() : 'Type the grade first.';
         hint.classList.add('is-bad');
         panel.classList.remove('is-shaking'); void panel.offsetWidth; panel.classList.add('is-shaking');
         inp.focus({ preventScroll: true });
@@ -1296,13 +1669,13 @@
       it.done = false;
       inp.blur();
       closeTaskMenu();
-      var label = it.name + ' · ' + (isNum(p.max) ? G.fmtNum(p.points, 4) + '/' + G.fmtNum(p.max, 4) : G.fmtNum(p.score, 4));
+      var label = it.name + ' · ' + scoreLabel(p);
       slideRows(it.id, function () { commit(label); });
     }
     inp.addEventListener('input', function () {
       var p = G.parseScore(inp.value);
       hint.classList.remove('is-bad');
-      hint.textContent = p && isNum(p.max) ? 'That’s ' + G.fmtNum(p.score, 4) + ' out of 10.' : 'Out of 10, or as points like 17/20.';
+      hint.textContent = p && isNum(p.max) ? thatIs(p) : gradeHint();
     });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); save(); } });
     bd.querySelector('.hg-save').addEventListener('click', function (e) { e.stopPropagation(); save(); });
@@ -1365,7 +1738,8 @@
         var f = isFinal(c) ? r.final : r.expectedFinal;
         if (!isNum(f)) f = G.roundFinal(assumed(), thr(c));
         if (!isFinal(c) || r.estimate) projected = true;
-        sum += f; n++;
+        var w = G.courseWeight(c);
+        sum += G.points(f) * w; n += w;
       });
       var tavg = G.termAverage(data, t.id);
       pts.push({ label: shortTermLabel(t), full: termLabel(t), value: sum / n, projected: projected, termAvg: tavg.average, count: n });
@@ -1377,11 +1751,12 @@
     var W = 340, H = 200, L = 10, R = 84, T = 22, B = 30;
     var tiers = data.settings.tiers.filter(function (t) { return isNum(t.target); });
     var vals = pts.map(function (p) { return p.value; }).concat(tiers.map(function (t) { return t.target; }));
-    var lo = Math.floor((Math.min.apply(null, vals) - 0.15) * 10) / 10;
-    var hi = Math.min(10.05, Math.max.apply(null, vals) + 0.12);
+    var P = SY().gpa ? SY().maxPoints : 10;
+    var lo = P === 10 ? Math.floor((Math.min.apply(null, vals) - 0.15) * 10) / 10 : Math.min.apply(null, vals) - P * 0.015;
+    var hi = P === 10 ? Math.min(10.05, Math.max.apply(null, vals) + 0.12) : Math.min(P * 1.005, Math.max.apply(null, vals) + P * 0.012);
     var y = function (v) { return T + (hi - v) / (hi - lo) * (H - T - B); };
     var x = function (i) { return pts.length === 1 ? L + (W - L - R) / 2 : L + 12 + i * (W - L - R - 24) / (pts.length - 1); };
-    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Cumulative average after each term">';
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (SY().gpa ? 'Cumulative GPA after each term' : 'Cumulative average after each term') + '">';
     // Goal lines: recessive hairlines, labeled at the right.
     var lastLabelY = -99;
     tiers.slice().sort(function (a, b) { return b.target - a.target; }).forEach(function (t) {
@@ -1390,14 +1765,14 @@
       var ly = Math.max(yy + 3.5, lastLabelY + 12);
       lastLabelY = ly;
       var name = t.name.split(' ')[0].slice(0, 9);
-      svg += '<text class="c-goal-label" x="' + (W - R + 9) + '" y="' + ly + '">' + esc(G.fmtNum(t.target)) + ' ' + esc(name) + '</text>';
+      svg += '<text class="c-goal-label" x="' + (W - R + 9) + '" y="' + ly + '">' + esc(ptsTxt(t.target)) + ' ' + esc(name) + '</text>';
     });
     // The line: solid between finished terms, dashed into projected ones.
     for (var i = 1; i < pts.length; i++) {
       svg += '<line class="c-line' + (pts[i].projected ? ' is-proj' : '') + '" x1="' + x(i - 1) + '" y1="' + y(pts[i - 1].value) + '" x2="' + x(i) + '" y2="' + y(pts[i].value) + '" vector-effect="non-scaling-stroke"/>';
     }
     pts.forEach(function (p, i) {
-      var tip = 'After ' + p.full + ': ' + G.fmtAvg(p.value) + (p.projected ? ' (projected)' : '') + (isNum(p.termAvg) ? ' · term average ' + G.fmtAvg(p.termAvg) : '');
+      var tip = 'After ' + p.full + ': ' + G.fmtAvg(p.value) + (p.projected ? ' (projected)' : '') + (isNum(p.termAvg) ? (SY().gpa ? ' · term GPA ' : ' · term average ') + G.fmtAvg(p.termAvg) : '');
       svg += '<text class="c-axis-label" x="' + x(i) + '" y="' + (H - 8) + '" text-anchor="middle">' + esc(p.label) + '</text>';
       svg += '<circle class="c-dot' + (p.projected ? ' is-proj' : '') + '" cx="' + x(i) + '" cy="' + y(p.value) + '" r="5" vector-effect="non-scaling-stroke"/>';
       svg += '<circle class="c-hit" cx="' + x(i) + '" cy="' + y(p.value) + '" r="18" data-tip="' + esc(tip) + '"/>';
@@ -1405,19 +1780,21 @@
     var last = pts[pts.length - 1];
     svg += '<text class="c-val" x="' + x(pts.length - 1) + '" y="' + (y(last.value) - 11) + '" text-anchor="middle">' + G.fmtAvg(last.value) + '</text>';
     svg += '</svg>';
-    var table = '<div class="sr-only"><table><caption>Cumulative average after each term</caption><tr><th>Term</th><th>Cumulative</th><th>Term average</th></tr>' +
+    var table = '<div class="sr-only"><table><caption>' + (SY().gpa ? 'Cumulative GPA after each term' : 'Cumulative average after each term') + '</caption><tr><th>Term</th><th>Cumulative</th><th>' + (SY().gpa ? 'Term GPA' : 'Term average') + '</th></tr>' +
       pts.map(function (p) { return '<tr><td>' + esc(p.full) + '</td><td>' + G.fmtAvg(p.value) + (p.projected ? ' (projected)' : '') + '</td><td>' + (isNum(p.termAvg) ? G.fmtAvg(p.termAvg) : '–') + '</td></tr>'; }).join('') + '</table></div>';
     return '<div class="chart">' + svg + table + '</div>';
   }
 
   function gradeColumnsHTML() {
-    var buckets = [{ key: 10, label: '10', names: [] }, { key: 9, label: '9', names: [] }, { key: 8, label: '8', names: [] }, { key: 7, label: '7', names: [] }, { key: 6, label: '6 or less', names: [] }];
+    // Mexico: 10, 9, 8, 7, 6 or less. Letters: A, B, C, D, F. Others: groups from the passing grade up.
+    var buckets = G.bands(data.settings.passingGrade).map(function (b) { return { key: b.key, label: b.label, names: [] }; });
     var total = 0;
     data.courses.forEach(function (c) {
       if (!c.counts || !isFinal(c)) return;
-      var f = G.wholeOf(result(c).final);
+      var f = result(c).final;
       if (!isNum(f)) return;
-      var b = f >= 10 ? buckets[0] : f <= 6 ? buckets[4] : buckets[10 - f];
+      var key = G.bandOf(f, data.settings.passingGrade).key;
+      var b = buckets.filter(function (x) { return x.key === key; })[0];
       b.names.push(c.name); (b.ids || (b.ids = [])).push(c.id); total++;
     });
     if (!total) return '';
@@ -1447,7 +1824,12 @@
       tipHTML('chart-cols', 'Tap a column to see which courses.', 'terms') + '</section>';
   }
 
-  function gradeBarLabel(key) { return +key === 6 ? 'Courses with a final of 6 or less' : 'Courses with a final of ' + key; }
+  function gradeBarLabel(key) {
+    if (SY().isMx) return +key === 6 ? 'Courses with a final of 6 or less' : 'Courses with a final of ' + key;
+    var b = G.bands(data.settings.passingGrade).filter(function (x) { return x.key === String(key); })[0];
+    if (!b) return 'Courses';
+    return b.low ? 'Courses with a final ' + b.label.replace(/^Below /, 'below ').replace(/^Worse than /, 'worse than ') : 'Courses with a final of ' + b.label;
+  }
 
   // ---------- Tap a final-grades bar: its courses in a card that grows out of the bar ----------
 
@@ -1558,7 +1940,7 @@
     if (!pts.length) return '';
     var anyProj = pts.some(function (p) { return p.projected; });
     var h = '<div class="section-label">Progress</div>';
-    h += '<section class="card" style="margin-top:0"><div class="card-head"><h3>Your average over time</h3><span class="card-note">after each term</span></div>' +
+    h += '<section class="card" style="margin-top:0"><div class="card-head"><h3>' + (SY().gpa ? 'Your GPA over time' : 'Your average over time') + '</h3><span class="card-note">after each term</span></div>' +
       lineChartHTML(pts) + tipHTML('chart-line', (anyProj ? 'Hollow dot and dashed line: includes courses still in progress. ' : '') + 'Gray lines are your goals. Tap a dot for details.', 'terms') + '</section>';
     h += gradeColumnsHTML();
     return h;
@@ -1608,7 +1990,7 @@
         '<span class="row-sub">' + sub.join(' · ') + chips + '</span></span>' +
         '<span class="row-end"><span class="score num">' + (avg.average != null ? avgHTML('t:' + t.id, avg.average) : '–') + '</span>' + icon('chev', 'row-chev') + '</span></button>';
     });
-    h += '</section>' + tipHTML('terms-avg', 'Averages are the mean of rounded final grades, shown for reference only.', 'terms');
+    h += '</section>' + tipHTML('terms-avg', SY().gpa ? 'Each term’s GPA uses its courses’ letters' + (SY().credits ? ' and credits.' : '.') : SY().credits ? 'Averages weigh each course’s rounded final by its credits.' : 'Averages are the mean of rounded final grades, shown for reference only.', 'terms');
     h += progressHTML();
     el.innerHTML = h;
   }
@@ -1621,7 +2003,7 @@
     var recap = G.termRecap(data, t.id);
     if (recap) h += recapHTML(t, recap);
     else if (avg.average != null) {
-      h += '<div class="big-grade"><div class="big-label">' + (avg.official ? 'Term average' : 'Projected term average') + '</div>' +
+      h += '<div class="big-grade"><div class="big-label">' + (SY().gpa ? (avg.official ? 'Term GPA' : 'Projected term GPA') : (avg.official ? 'Term average' : 'Projected term average')) + '</div>' +
         '<div class="pair pair-lg"><span class="raw"' + countAttr('tavg', avg.average) + '>' + G.fmtAvg(avg.average) + '</span></div></div>';
     }
     var stillOpen = cs.filter(function (c) { return !isFinal(c); }).length;
@@ -1635,7 +2017,7 @@
       h += '<section class="card">' + emptyHTML('book', 'No courses yet', 'Add each course in this term. You can enter what you know now and fill in grades as they come.', 'Add a course', 'add-course') + '</section>';
     }
     if (t.planned && t.planned > cs.length) {
-      h += '<p class="hint">' + plural(t.planned - cs.length, 'more planned course') + ', assumed at ' + G.fmtNum(assumed()) + ' until you add ' + (t.planned - cs.length === 1 ? 'it' : 'them') + '.</p>';
+      h += '<p class="hint">' + plural(t.planned - cs.length, 'more planned course') + ', assumed at ' + ptsTxt(G.defaultAssumed(data.settings)) + ' until you add ' + (t.planned - cs.length === 1 ? 'it' : 'them') + '.</p>';
     }
     el.innerHTML = h;
     el.querySelectorAll('[data-act="add-course"]').forEach(function (b) { b.dataset.term = t.id; });
@@ -1654,14 +2036,14 @@
         '<div class="rc-best-list hidden">' + ba.map(function (x) { return '<span translate="no">' + esc(x.name) + '</span>'; }).join('') + '</div>';
     }
     if (rc.roundedUp) lines += '<div class="rc-line"><span>Rounded up</span><b>' + plural(rc.roundedUp, 'final') + '</b></div>';
-    var max = Math.max.apply(null, [10, 9, 8, 7, 6].map(function (k) { return rc.buckets[k]; }));
-    var bars = [10, 9, 8, 7, 6].map(function (k) {
-      var n = rc.buckets[k];
-      return '<div class="rc-col"><span class="rc-n">' + (n || '') + '</span><span class="rc-bar" style="height:' + (n ? Math.max(8, n / max * 100) : 0) + '%"></span><span class="rc-k">' + (k === 6 ? '≤6' : k) + '</span></div>';
+    var max = Math.max.apply(null, rc.bands.map(function (b) { return b.count; }));
+    var bars = rc.bands.map(function (b) {
+      var n = b.count;
+      return '<div class="rc-col"><span class="rc-n">' + (n || '') + '</span><span class="rc-bar" style="height:' + (n ? Math.max(8, n / max * 100) : 0) + '%"></span><span class="rc-k">' + esc(b.short) + '</span></div>';
     }).join('');
     return '<section class="recap-card"><div class="rc-head"><span class="rc-kicker">' + (t.kind === 'summer' ? 'Summer recap' : 'Semester recap') + '</span>' +
       '<button class="rc-save" data-act="recap-image" data-id="' + t.id + '">' + icon('share') + 'Save image</button></div>' +
-      '<div class="rc-avg"><span class="num">' + G.fmtAvg(rc.average) + '</span><small>Term average · ' + plural(rc.count, 'course') + '</small></div>' +
+      '<div class="rc-avg"><span class="num">' + G.fmtAvg(rc.average) + '</span><small>' + (SY().gpa ? 'Term GPA · ' : 'Term average · ') + plural(rc.count, 'course') + '</small></div>' +
       '<div class="rc-lines">' + lines + '</div><div class="rc-bars">' + bars + '</div></section>';
   }
 
@@ -1669,9 +2051,9 @@
   // only when both show the same; otherwise just the final they share.
   function bestText(list) {
     var same = list.every(function (x) { return x.text === list[0].text; });
-    return same && list[0].text ? list[0].text : G.fmtFinal(list[0].final);
+    return same && list[0].text ? list[0].text : finTxt(list[0].final);
   }
-  function tieText(list) { var f = list[0].final; return list.length + ' with ' + (G.wholeOf(f) === 8 ? 'an ' : 'a ') + G.fmtFinal(f); }
+  function tieText(list) { return list.length + ' with ' + aFin(list[0].final); }
 
   // The recap as a picture to keep or send: drawn on a canvas in the hero colors.
   function recapImage(t) {
@@ -1703,7 +2085,7 @@
     g.fillStyle = '#fff'; g.font = font('800', 250);
     g.fillText(G.fmtAvg(rc.average), 78, 560);
     g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('600', 40);
-    g.fillText(T('Term average · ' + plural(rc.count, 'course')), 90, 630);
+    g.fillText(T((SY().gpa ? 'Term GPA · ' : 'Term average · ') + plural(rc.count, 'course')), 90, 630);
     // lines
     var ba = rc.bestAll || [rc.best];
     var rows = [[T('Cumulative'), (isNum(rc.before) ? G.fmtAvg(rc.before) + '  →  ' : '') + G.fmtAvg(rc.after)],
@@ -1724,16 +2106,16 @@
       g.textAlign = 'left';
     });
     // bars
-    var keys = [10, 9, 8, 7, 6], max = Math.max.apply(null, keys.map(function (k) { return rc.buckets[k]; })) || 1;
-    var base = H - 130, top = y0 + rows.length * 92 + 10, slot = (W - 180) / 5, bw = 92;
-    keys.forEach(function (k, i) {
-      var n = rc.buckets[k], cx = 90 + slot * i + slot / 2;
+    var bl = rc.bands, max = Math.max.apply(null, bl.map(function (b) { return b.count; })) || 1;
+    var base = H - 130, top = y0 + rows.length * 92 + 10, slot = (W - 180) / bl.length, bw = Math.min(92, slot * 0.66);
+    bl.forEach(function (b, i) {
+      var n = b.count, cx = 90 + slot * i + slot / 2;
       var hgt = n ? Math.max(18, n / max * (base - top - 70)) : 0;
       g.fillStyle = n ? '#fff' : 'rgba(255,255,255,0.25)';
       if (n) { g.beginPath(); if (g.roundRect) g.roundRect(cx - bw / 2, base - hgt, bw, hgt, [14, 14, 0, 0]); else g.rect(cx - bw / 2, base - hgt, bw, hgt); g.fill(); }
       g.textAlign = 'center';
       if (n) { g.fillStyle = '#fff'; g.font = font('800', 44); g.fillText(String(n), cx, base - hgt - 18); }
-      g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('700', 38); g.fillText(k === 6 ? '≤6' : String(k), cx, base + 52);
+      g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('700', b.short.length > 4 ? 30 : 38); g.fillText(b.short, cx, base + 52);
       g.textAlign = 'left';
     });
     g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(90, base, W - 180, 3);
@@ -1779,12 +2161,12 @@
       (isNum(r.raw) ? gradeHTML(c, r, 'pair-lg' + (r.estimate ? ' is-est' : '') + (isFinal(c) ? ' is-final' : ''), 'raw') : '<div class="hero-empty" style="color:var(--ink-soft)">No grades yet</div>') + '</div>';
     h += '<div class="chips">' + chip(ruleText(t) + (c.rounding.unconfirmed ? ' · unconfirmed' : ''), c.rounding.unconfirmed ? 'warn' : 'line') +
       (G.hasAltGrading(c) ? chip('Grading unconfirmed', 'warn') : '') +
-      (r.estimate ? chip('Estimate', 'warn') : '') + (isFinal(c) ? chip('Final', 'good') : '') + (!c.counts ? chip('Not counted in average') : '') + '</div>';
+      (r.estimate ? chip('Estimate', 'warn') : '') + (isFinal(c) ? chip('Final', 'good') : '') + (!c.counts ? chip(SY().gpa ? 'Not counted in GPA' : 'Not counted in average') : '') + '</div>';
     h += noteHTML(c);
     h += absencesHTML(c);
 
     if (G.atRisk(c, r, passing)) {
-      h += '<div class="alert alert-risk">' + icon('alert') + '<div><b>At risk.</b> ' + (isNum(r.expectedFinal) && r.expectedFinal < passing ? 'The expected final is below' : 'Your grade so far is below') + ' the passing grade of ' + G.fmtNum(passing) + '.</div></div>';
+      h += '<div class="alert alert-risk">' + icon('alert') + '<div><b>At risk.</b> ' + (isNum(r.expectedFinal) && r.expectedFinal < passing ? 'The expected final is below' : 'Your grade so far is below') + ' the passing grade of ' + sc(passing) + G.unitOf() + '.</div></div>';
     }
     r.warnings.forEach(function (w) {
       if (w.type === 'weight-sum') h += '<div class="alert">' + icon('alert') + '<div>Category weights add up to <b>' + fmtW(w.total) + '</b>, not 100%. Grades are scaled to what’s there.</div></div>';
@@ -1801,14 +2183,15 @@
     if (c.adjustments.length) {
       h += '<section class="card card-flush"><div class="card-head"><h3>Course adjustments</h3><button class="text-btn text-btn-sm" data-act="edit-adjustments" data-id="' + c.id + '">Edit</button></div>' +
         c.adjustments.map(function (a) {
-          return '<div class="row"><span class="row-main"><span class="row-title">' + esc(a.label || 'Adjustment') + '</span></span><span class="row-end"><span class="score num">' + (a.points > 0 ? '+' : '') + G.fmtNum(a.points) + '</span>' + chip(a.confirmed ? 'Applied' : 'Pending', a.confirmed ? 'good' : 'warn') + '</span></div>';
+          return '<div class="row"><span class="row-main"><span class="row-title">' + esc(a.label || 'Adjustment') + '</span></span><span class="row-end"><span class="score num">' + (a.points > 0 ? '+' : '') + adjTxt(a.points) + '</span>' + chip(a.confirmed ? 'Applied' : 'Pending', a.confirmed ? 'good' : 'warn') + '</span></div>';
         }).join('') + '</section>';
     }
 
     // Course options
     h += '<div class="section-label">Course</div><section class="card card-flush" style="margin-top:0">' +
       '<div class="toggle-row"><span class="row-main">Finished</span>' + switchHTML('course-done', c.done) + '</div>' +
-      '<button class="settings-row" data-act="edit-posted"><span class="row-main"><b>Official final grade</b><small>' + (isNum(c.posted) ? 'Posted: ' + G.fmtNum(c.posted, 4) + ' (overrides the calculation)' : 'Optional. Enter it once the school posts it.') + '</small></span>' + icon('chev', 'row-chev') + '</button>' +
+      '<button class="settings-row" data-act="edit-posted"><span class="row-main"><b>Official final grade</b><small>' + (isNum(c.posted) ? 'Posted: ' + postedTxt(c) + ' (overrides the calculation)' : 'Optional. Enter it once the school posts it.') + '</small></span>' + icon('chev', 'row-chev') + '</button>' +
+      (SY().credits ? '<button class="settings-row" data-act="edit-credits"><span class="row-main"><b>Credits</b><small>' + (isNum(c.credits) ? plural(c.credits, 'credit') : plural(SY().defCredits, 'credit') + ' (usual)') + '</small></span>' + icon('chev', 'row-chev') + '</button>' : '') +
       (c.adjustments.length ? '' : '<button class="settings-row" data-act="edit-adjustments"><span class="row-main"><b>Add a course adjustment</b><small>Points added to or taken off the whole course</small></span>' + icon('chev', 'row-chev') + '</button>') +
       '<button class="settings-row" data-act="edit-absences"><span class="row-main"><b>Absences</b><small>' + absencesSub(c) + '</small></span>' + icon('chev', 'row-chev') + '</button>' +
       altRowHTML(c) +
@@ -1878,18 +2261,19 @@
     if (!tr) return '';
     var pts = tr.points, W = 340, H = 92, L = 10, R = 44, T = 14, B = 12;
     var lo = Math.max(0, Math.floor(Math.min.apply(null, pts.map(function (p) { return p.score; })) - 0.5)), hi = 10;
+    var axis = function (v) { return SY().isMx ? String(v) : sc(v, 0); };
     var x = function (i) { return L + i * (W - L - R) / (pts.length - 1); };
     var y = function (v) { return T + (hi - v) / (hi - lo) * (H - T - B); };
     var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(p.score).toFixed(1); }).join(' ');
     var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Your grades in this course, oldest to newest">' +
       '<line class="c-goal" x1="' + L + '" x2="' + (W - R + 6) + '" y1="' + y(10) + '" y2="' + y(10) + '" vector-effect="non-scaling-stroke"/>' +
-      '<text class="c-goal-label" x="' + (W - R + 11) + '" y="' + (y(10) + 3.5) + '">10</text>' +
-      (lo > 0 ? '<text class="c-goal-label" x="' + (W - R + 11) + '" y="' + (y(lo) + 3.5) + '">' + lo + '</text>' : '') +
+      '<text class="c-goal-label" x="' + (W - R + 11) + '" y="' + (y(10) + 3.5) + '">' + axis(10) + '</text>' +
+      (lo > 0 ? '<text class="c-goal-label" x="' + (W - R + 11) + '" y="' + (y(lo) + 3.5) + '">' + axis(lo) + '</text>' : '') +
       '<path class="c-line tr-line" d="' + d + '" vector-effect="non-scaling-stroke"/>';
     pts.forEach(function (p, i) {
       var last = i === pts.length - 1;
       svg += '<circle class="c-dot' + (last ? '' : ' tr-dot') + '" cx="' + x(i) + '" cy="' + y(p.score) + '" r="' + (last ? 5 : 3.5) + '" vector-effect="non-scaling-stroke"/>';
-      svg += '<circle class="c-hit" cx="' + x(i) + '" cy="' + y(p.score) + '" r="14" data-tip="' + esc(p.name + ': ' + G.fmtNum(p.score, 2)) + '"/>';
+      svg += '<circle class="c-hit" cx="' + x(i) + '" cy="' + y(p.score) + '" r="14" data-tip="' + esc(p.name + ': ' + sc(p.score) + G.unitOf()) + '"/>';
     });
     svg += '</svg>';
     var label = tr.dir === 'up' ? chip('Going up', 'good') : tr.dir === 'down' ? chip('Slipping', 'warn') : chip('Steady', 'line');
@@ -1923,9 +2307,9 @@
       '<div class="try-result">' + tryResultHTML(c, r, t, trials) + '</div>';
     trySlots(r).forEach(function (sl) {
       var v = trials[sl.key];
-      var start = isNum(v) ? v : (isNum(hold) ? Math.round(hold * 10) / 10 : 9);
+      var start = isNum(v) ? v : (isNum(hold) ? tryRound(hold) : 9);
       h += '<div class="try-row' + (isNum(v) ? ' is-set' : '') + '"><div class="try-top"><span class="try-name"><span class="row-title">' + esc(sl.name) + '</span><small>' + fmtW(sl.w) + '</small></span>' +
-        '<input class="try-in" type="text" inputmode="decimal" autocomplete="off" data-try="' + esc(sl.key) + '" value="' + (isNum(v) ? G.fmtNum(v, 2) : '') + '" placeholder="' + (isNum(hold) ? G.fmtNum(hold, 2) : '–') + '" aria-label="Try a grade for ' + esc(sl.name) + '"></div>' +
+        '<input class="try-in" type="text" inputmode="decimal" autocomplete="off" data-try="' + esc(sl.key) + '" value="' + (isNum(v) ? sc(v) : '') + '" placeholder="' + (isNum(hold) ? sc(hold) : '–') + '" aria-label="Try a grade for ' + esc(sl.name) + '"></div>' +
         '<div class="try-track" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="10" aria-valuenow="' + start + '" data-try-track="' + esc(sl.key) + '" aria-label="Slide a grade for ' + esc(sl.name) + '">' +
         '<div class="tt-inner"><div class="tt-rail"><div class="tt-fill" style="transform:scaleX(' + start / 10 + ')"></div></div>' +
         '<div class="tt-marks">' + tryMarksHTML(c, trials, sl.key, hold, start) + '</div>' +
@@ -1939,7 +2323,7 @@
   function tryMarksHTML(c, trials, key, hold, value) {
     var pass = data.settings.passingGrade;
     return G.trialMarks(c, trials, key, hold, { assumed: assumed() }).filter(function (m) { return m.final >= pass; }).map(function (m) {
-      return '<span class="tt-mark' + (value >= m.at - 1e-9 ? ' is-hit' : '') + '" style="left:' + m.at * 10 + '%" data-at="' + m.at + '"><b>' + m.final + '</b></span>';
+      return '<span class="tt-mark' + (value >= m.at - 1e-9 ? ' is-hit' : '') + '" style="left:' + m.at * 10 + '%" data-at="' + m.at + '"><b>' + finTxt(m.final) + '</b></span>';
     }).join('');
   }
 
@@ -1950,7 +2334,7 @@
     var p = Math.min(10, Math.max(0, pos != null ? pos : v)) / 10;
     tk.querySelector('.tt-run').style.transform = 'translate3d(' + p * 100 + '%,0,0)';
     tk.querySelector('.tt-fill').style.transform = 'scaleX(' + p + ')';
-    tk.setAttribute('aria-valuenow', G.fmtNum(v, 2));
+    tk.setAttribute('aria-valuenow', SY().isMx ? G.fmtNum(v, 2) : sc(v));
     var ms = tk.querySelectorAll('.tt-mark');
     for (var i = 0; i < ms.length; i++) ms[i].classList.toggle('is-hit', v >= +ms[i].dataset.at - 1e-9);
   }
@@ -1968,10 +2352,10 @@
     var shown = v;
     if (!isNum(v)) {
       var c = courseById(screen.dataset.id), hold = c ? result(c).expectedPending : null;
-      shown = isNum(hold) ? Math.round(hold * 10) / 10 : 9;
+      shown = isNum(hold) ? tryRound(hold) : 9;
     }
     paintTrack(tk, shown, opts.pos);
-    row.querySelector('.try-in').value = isNum(v) ? G.fmtNum(v, 2) : '';
+    row.querySelector('.try-in').value = isNum(v) ? sc(v) : '';
     row.classList.remove('is-bad');
     row.classList.toggle('is-set', isNum(v));
     refreshTrySoon(screen, key, !opts.live);
@@ -2002,7 +2386,7 @@
     screen.querySelectorAll('.try-track').forEach(function (tk) {
       var key = tk.dataset.tryTrack;
       if (key === changedKey) return;
-      var v = isNum(trials[key]) ? trials[key] : (isNum(hold) ? Math.round(hold * 10) / 10 : 9);
+      var v = isNum(trials[key]) ? trials[key] : (isNum(hold) ? tryRound(hold) : 9);
       tk.querySelector('.tt-marks').innerHTML = tryMarksHTML(c, trials, key, hold, v);
     });
   }
@@ -2014,7 +2398,7 @@
   function wireTryTracks() {
     var drag = null, SNAP_PX = 9;
     function posAt(x) { return Math.min(Math.max((x - drag.left) / drag.width, 0), 1) * 10; }
-    function round1(pos) { return Math.round(pos * 10) / 10; }
+    function round1(pos) { return tryRound(pos); }
     function move(x) {
       var pos = posAt(x), v = round1(pos);
       drag.moved = true;
@@ -2026,7 +2410,7 @@
       d.tk.classList.remove('is-active');
       if (!document.contains(d.tk)) return;
       var pos = x != null ? Math.min(Math.max((x - d.left) / d.width, 0), 1) * 10 : d.screen._trial[d.key];
-      var v = Math.round(pos * 10) / 10;
+      var v = tryRound(pos);
       var marks = d.tk.querySelectorAll('.tt-mark'), bestD = SNAP_PX;
       for (var i = 0; i < marks.length; i++) {
         var at = +marks[i].dataset.at, dist = Math.abs(pos - at) / 10 * d.width;
@@ -2064,8 +2448,8 @@
       if (!tk) return;
       var screen = tk.closest('.screen'), key = tk.dataset.tryTrack;
       var cur = +tk.getAttribute('aria-valuenow') || 0;
-      var step = { ArrowRight: 0.1, ArrowUp: 0.1, ArrowLeft: -0.1, ArrowDown: -0.1 }[e.key];
-      var v = e.key === 'Home' ? 0 : e.key === 'End' ? 10 : step != null ? Math.round((cur + step) * 10) / 10 : null;
+      var st = tryStep(), step = { ArrowRight: st, ArrowUp: st, ArrowLeft: -st, ArrowDown: -st }[e.key];
+      var v = e.key === 'Home' ? 0 : e.key === 'End' ? 10 : step != null ? tryRound(cur + step) : null;
       if (v == null || !screen) return;
       e.preventDefault();
       setTrial(screen, key, Math.min(10, Math.max(0, v)));
@@ -2096,8 +2480,8 @@
       now = G.summarize(dcopy).projected;
     }
     h += '<div class="try-lines' + (any ? '' : ' is-idle') + '"><span>Now</span><span class="num">' + expText(r.expected, t) + '</span>' +
-      (c.counts && isNum(was) && isNum(now) ? '<span>Your average</span><span class="num">' + G.fmtAvg(was) + ' → <b>' + G.fmtAvg(now) + '</b></span>' : '') + '</div>';
-    if (isNum(hold) && r.pendingSlots.length > 1) h += '<p class="hint try-rest' + (any && !full ? '' : ' is-idle') + '" style="margin-top:0.4rem">The rest counts at ' + G.fmtNum(hold, 2) + ', your expected grade.</p>';
+      (c.counts && isNum(was) && isNum(now) ? '<span>' + (SY().gpa ? 'Your GPA' : 'Your average') + '</span><span class="num">' + G.fmtAvg(was) + ' → <b>' + G.fmtAvg(now) + '</b></span>' : '') + '</div>';
+    if (isNum(hold) && r.pendingSlots.length > 1) h += '<p class="hint try-rest' + (any && !full ? '' : ' is-idle') + '" style="margin-top:0.4rem">The rest counts at ' + sc(hold) + ', your expected grade.</p>';
     return h;
   }
 
@@ -2117,7 +2501,7 @@
     row.classList.toggle('is-set', isNum(trials[key]));
     var hold = result(c).expectedPending;
     var tk = row.querySelector('.try-track');
-    if (tk) paintTrack(tk, isNum(trials[key]) ? Math.min(10, trials[key]) : (isNum(hold) ? Math.round(hold * 10) / 10 : 9));
+    if (tk) paintTrack(tk, isNum(trials[key]) ? Math.min(10, trials[key]) : (isNum(hold) ? tryRound(hold) : 9));
     refreshTrySoon(screen, key, true);
   }
 
@@ -2152,15 +2536,15 @@
     if (!isFinal(c) && r.pendingSlots.length) h += tryCardHTML(c, r, t, trials || {});
 
     // Projections
-    var srcNote = r.expectedPendingSource === 'set' ? 'Pending at ' + G.fmtNum(r.expectedPending) + ' (your number)'
-      : r.expectedPendingSource === 'average' ? 'Pending at your average (' + G.fmtRaw(r.expectedPending, t) + ')'
-        : r.expectedPendingSource === 'assumed' ? 'Pending at ' + G.fmtNum(r.expectedPending) + ' (assumed)' : '';
+    var srcNote = r.expectedPendingSource === 'set' ? 'Pending at ' + sc(r.expectedPending) + G.unitOf() + ' (your number)'
+      : r.expectedPendingSource === 'average' ? 'Pending at your average (' + rawTxt(r.expectedPending, t) + ')'
+        : r.expectedPendingSource === 'assumed' ? 'Pending at ' + sc(r.expectedPending) + G.unitOf() + ' (assumed)' : '';
     h += '<section class="card"><div class="card-head"><h3>Projections</h3><span class="card-note">' + fmtW(r.gradedWeight) + ' graded</span></div><div class="proj-grid">';
     h += projBox('So far', r.soFar, t, r.gradedWeight > 0 ? 'Over the ' + fmtW(r.gradedWeight) + ' graded' : 'No grades yet');
     if (!isFinal(c)) {
       h += projBox('Expected', r.expected, t, esc(srcNote) + ' · change', 'edit-expected');
-      h += projBox('Best case', r.best, t, 'Pending at 10');
-      h += projBox('Worst case', r.worst, t, 'Pending at 0');
+      h += projBox('Best case', r.best, t, 'Pending at ' + sc(10, 2) + G.unitOf());
+      h += projBox('Worst case', r.worst, t, 'Pending at ' + sc(0, 2) + G.unitOf());
     } else {
       h += projBox('Final', r.raw, t, isNum(c.posted) ? 'Posted by the school' : 'From your items', '', '', gradeHTML(c, r, '', 'p:Final'));
     }
@@ -2184,8 +2568,8 @@
       var fa = isFinal(c) ? r.final : r.expectedFinal, fb = isFinal(c) ? alt.final : alt.expectedFinal;
       if (isNum(fa) && isNum(fb)) {
         var finWord = t === 0 ? 'The final is ' : 'The rounded final is ';
-        h += fa === fb ? '<p class="verdict is-same">' + finWord + G.fmtFinal(fa) + ' either way.</p>'
-          : '<p class="verdict is-change">' + finWord + G.fmtFinal(fa) + ' now, ' + G.fmtFinal(fb) + ' with option B.</p>';
+        h += fa === fb ? '<p class="verdict is-same">' + finWord + finTxt(fa) + ' either way.</p>'
+          : '<p class="verdict is-change">' + finWord + finTxt(fa) + ' now, ' + finTxt(fb) + ' with option B.</p>';
       }
       h += '</section>';
     }
@@ -2201,9 +2585,10 @@
         var need = G.neededForFinal(c, F, { assumed: assumed() });
         var val;
         if (need.status === 'secured') val = chip('Already secured', 'good');
-        else if (need.status === 'impossible') val = chip('Not possible' + (isNum(need.average) ? ' (needs ' + ceil2(need.average) + ')' : ''));
-        else val = '<b>' + ceil2(need.average) + '</b><small>' + esc(onWhat) + '</small>';
-        h += '<div class="need-row"><span class="need-target">To get ' + (F === 8 ? 'an ' : 'a ') + F + (t === 0 ? '' : '<small>Raw ' + G.minRawFor(F, t).toFixed(2) + ' or more</small>') + '</span><span class="need-val">' + val + '</span></div>';
+        else if (need.status === 'impossible') val = chip('Not possible' + (isNum(need.average) ? ' (needs ' + needTxt(need.average) + ')' : ''));
+        else val = '<b>' + needTxt(need.average) + '</b><small>' + esc(onWhat) + '</small>';
+        var rawMin = SY().isMx ? G.minRawFor(F, t).toFixed(2) : needTxt(G.minRawFor(F, t));
+        h += '<div class="need-row"><span class="need-target">To get ' + aFin(F) + (t === 0 ? '' : '<small>Raw ' + rawMin + ' or more</small>') + '</span><span class="need-val">' + val + '</span></div>';
       });
       h += '<p class="hint">' + (onePending ? 'Left to grade: ' : 'Left to grade (the same average on each): ') + esc(pendNames.join(', ')) + '.' +
         (G.hasPendingAdjustments(c.adjustments) || r.withOwed != null ? ' Owed points aren’t counted until you switch them on.' : '') + '</p></section>';
@@ -2216,7 +2601,7 @@
     r.categoryStats.forEach(function (cs) {
       var g = cs.category;
       h += '<section class="card card-flush"><button class="cat-head" data-act="edit-categories"><span><h3 style="display:inline">' + esc(g.name) + '</h3><span class="cat-weight">' + G.fmtNum(g.weight) + '%</span></span>' +
-        '<span class="cat-avg">' + (cs.average != null ? 'Avg ' + G.fmtRaw(cs.average, 5) : (g.items.length ? 'Nothing graded' : '')) + '</span></button>';
+        '<span class="cat-avg">' + (cs.average != null ? 'Avg ' + rawTxt(cs.average, 5) : (g.items.length ? 'Nothing graded' : '')) + '</span></button>';
       if (!g.items.length) {
         h += '<div class="row is-pending"><span class="row-main"><span class="row-sub">No items yet. The whole ' + G.fmtNum(g.weight) + '% counts as pending.</span></span></div>';
       }
@@ -2226,11 +2611,11 @@
         var sub = [];
         if (it.date) sub.push(esc(formatDate(it.date)));
         sub.push(fmtW(entry.w) + (isNum(it.weight) ? ' (custom)' : ''));
-        var adjChips = it.adjustments.map(function (a) { return chip((a.points > 0 ? '+' : '') + G.fmtNum(a.points) + (a.confirmed ? '' : ' owed'), a.confirmed ? 'good' : 'warn'); }).join('');
+        var adjChips = it.adjustments.map(function (a) { return chip((a.points > 0 ? '+' : '') + adjTxt(a.points) + (a.confirmed ? '' : ' owed'), a.confirmed ? 'good' : 'warn'); }).join('');
         var right;
         if (it.status === 'graded' && isNum(entry.score)) {
           right = (isNum(it.points) && isNum(it.max) ? '<span class="row-value">' + G.fmtNum(it.points) + '/' + G.fmtNum(it.max) + '</span>' : '') +
-            '<span class="score">' + entry.score.toFixed(2) + '</span>';
+            '<span class="score">' + (SY().isMx ? entry.score.toFixed(2) : G.fmtNum(SY().toD(entry.score), 2) + G.unitOf()) + '</span>';
         } else right = it.done ? '<span class="chip chip-pg">Pending grade</span>' : chip('Pending');
         h += '<button class="row row-item' + (it.status === 'graded' ? '' : ' is-pending') + '" data-act="edit-item" data-id="' + it.id + '"><span class="row-main"><span class="row-title">' + esc(it.name) + '</span>' +
           '<span class="row-sub">' + sub.join(' · ') + adjChips + '</span></span><span class="row-end">' + right + '</span></button>';
@@ -2262,9 +2647,9 @@
     var finals = {};
     whatIfCourses().forEach(function (c) {
       var r = result(c);
-      finals[c.id] = isNum(r.expectedFinal) ? r.expectedFinal : G.roundFinal(assumed(), thr(c));
+      finals[c.id] = wiSnap(isNum(r.expectedFinal) ? r.expectedFinal : G.roundFinal(assumed(), thr(c)));
     });
-    ui.whatIf = { finals: finals, future: Math.round(assumed() * 10) / 10 };
+    ui.whatIf = { finals: finals, future: SY().gpa ? Math.round(G.defaultAssumed(data.settings) * 10) / 10 : tryRound(assumed()) };
   }
 
   // A throwaway copy of the data with the chosen grades posted as finals.
@@ -2296,11 +2681,13 @@
     var real = G.summarize(data);
     var s = w.s, value = w.value;
     var before = real.projected;
-    var h = '<section class="hero hero-whatif"><div class="hero-label">' + (s.future > 0 ? 'What-if average, whole degree' : 'What-if cumulative') + '</div>' +
+    var h = '<section class="hero hero-whatif"><div class="hero-label">' + (SY().gpa ? (s.future > 0 ? 'What-if GPA, whole degree' : 'What-if cumulative GPA') : (s.future > 0 ? 'What-if average, whole degree' : 'What-if cumulative')) + '</div>' +
       '<div class="hero-value">' + avgHTML('wi', value) + '</div>';
     if (isNum(before) && isNum(value)) {
       var d = Math.round((value - before) * 100) / 100;
-      var dTxt = Math.abs(d) < 0.005 ? 'same as now' : (d > 0 ? '+' : '−') + Math.abs(d).toFixed(2) + ' vs now';
+      var dd = SY().isMx || SY().gpa ? 2 : Math.max(1, SY().dec);
+      if (!SY().isMx && !SY().gpa) d = Math.round(SY().range * d / 10 * Math.pow(10, dd)) / Math.pow(10, dd);
+      var dTxt = Math.abs(d) < 0.5 / Math.pow(10, dd) ? 'same as now' : (d > 0 ? '+' : '−') + Math.abs(d).toFixed(dd) + ' vs now';
       h += '<div class="hero-sub">Now (projected): ' + G.fmtAvg(before) + ' · <b>' + dTxt + '</b></div>';
     }
     if (s.future > 0 && isNum(s.official)) h += '<div class="hero-sub">After these courses: ' + G.fmtAvg(s.official) + '</div>';
@@ -2311,6 +2698,25 @@
     if (!w.s.tiers.length) return '';
     return '<section class="card goals-card"><div class="card-head"><h3>Goals</h3></div>' + gaugeHTML(w.s, true) + '</section>';
   }
+
+  // With letters a final is tried as its letter (92% and 90% are both an A−).
+  function wiSnap(f) { return SY().gpa && isNum(f) ? G.ladderFloor(f) || SY().ladder[0] : f; }
+  // The top five targets down to passing, best first (other systems).
+  function wiOptions(t) {
+    var pass = isNum(data.settings.passingGrade) ? data.settings.passingGrade : 6;
+    var lad = SY().ladder.filter(function (x) { return x >= pass - 1e-9; });
+    if (!lad.length) lad = SY().ladder.slice();
+    return lad.slice(-5).reverse();
+  }
+  // The future-courses slider: grade points with a GPA, else grades from passing to the best.
+  function wiRange() {
+    var s = SY();
+    if (s.isMx) return { min: 6, max: 10, step: 0.1 };
+    if (s.gpa) return { min: 0, max: s.maxPoints, step: 0.1 };
+    var pass = isNum(data.settings.passingGrade) ? data.settings.passingGrade : 6;
+    return { min: tryRound(Math.min(pass, 10)), max: 10, step: tryStep() };
+  }
+  function wiFutureText(v) { return SY().isMx ? G.fmtNum(v, 1) : SY().gpa ? v.toFixed(1) : sc(v); }
 
   function renderWhatIf(el, backLabel) {
     if (!ui.whatIf) startWhatIf();
@@ -2326,15 +2732,17 @@
       h += '<div class="section-label">Your courses in progress</div><section class="card card-flush" style="margin-top:0">';
       courses.forEach(function (c) {
         var r = result(c);
-        var now = isNum(r.expectedFinal) ? r.expectedFinal : null;
+        var now = isNum(r.expectedFinal) ? wiSnap(r.expectedFinal) : null;
         var pick = ui.whatIf.finals[c.id];
-        var options = [10, 9, 8, 7, 6];
+        var options = SY().isMx ? [10, 9, 8, 7, 6] : wiOptions(thr(c));
         [now, pick].forEach(function (v) { if (isNum(v) && options.indexOf(v) < 0) options.push(v); });
         options.sort(function (a, b) { return b - a; });
+        // Letters without grade points: a target sharing now's or the pick's letter isn't shown twice.
+        if (SY().letters) options = options.filter(function (v) { return v === now || v === pick || [now, pick].every(function (k) { return !isNum(k) || finTxt(k) !== finTxt(v); }); });
         h += '<div class="wi-course"><div class="wi-course-top"><span class="row-title">' + esc(c.name) + '</span>' +
           '<span class="row-sub">' + (isNum(r.raw) ? 'Now ' + gradeHTML(c, r, r.estimate ? 'is-est' : '') : 'No grades yet') + '</span></div>' +
           '<div class="wi-picks" role="radiogroup" aria-label="' + esc(c.name) + ' final grade">' + options.map(function (v) {
-            return '<button class="wi-pick' + (v === pick ? ' is-on' : '') + (v === now ? ' is-now' : '') + '" data-act="wi-pick" data-id="' + c.id + '" data-val="' + v + '" role="radio" aria-checked="' + (v === pick) + '">' + G.fmtFinal(v) + '</button>';
+            return '<button class="wi-pick' + (v === pick ? ' is-on' : '') + (v === now ? ' is-now' : '') + '" data-act="wi-pick" data-id="' + c.id + '" data-val="' + v + '" role="radio" aria-checked="' + (v === pick) + '">' + finTxt(v) + '</button>';
           }).join('') + '</div></div>';
       });
       h += '</section>' + tipHTML('whatif-dot', 'The dot marks each course’s expected final right now.');
@@ -2344,8 +2752,8 @@
 
     if (real.future > 0) {
       h += '<div class="section-label">The rest of your degree</div><section class="card" style="margin-top:0">' +
-        '<div class="wi-slider-head"><span>' + plural(real.future, 'future course') + ' average</span><b class="num" id="wiFutureVal">' + G.fmtNum(ui.whatIf.future, 1) + '</b></div>' +
-        '<input type="range" id="wiFuture" min="6" max="10" step="0.1" value="' + ui.whatIf.future + '" aria-label="Future courses average"></section>';
+        '<div class="wi-slider-head"><span>' + plural(real.future, 'future course') + ' ' + avgWord() + '</span><b class="num" id="wiFutureVal">' + wiFutureText(ui.whatIf.future) + '</b></div>' +
+        '<input type="range" id="wiFuture" min="' + wiRange().min + '" max="' + wiRange().max + '" step="' + wiRange().step + '" value="' + ui.whatIf.future + '" aria-label="Future courses average"></section>';
     }
     h += '<div id="wiGoals">' + whatIfGoalsHTML(w) + '</div>';
     el.innerHTML = h;
@@ -2371,14 +2779,15 @@
       segHTML('lang', [{ val: 'en', label: 'English' }, { val: 'es', label: 'Español' }], I.getLang()) + '</div></section>';
 
     h += '<section class="card card-flush"><div class="card-head"><h3>Degree</h3></div>' +
+      settingsRow('set-grading', 'Grading system', gradingName(data.grading)) +
       settingsRow('set-total', 'Total courses in degree', st.totalCourses ? st.totalCourses + ' courses' : 'Not set · optional, for whole-degree predictions') +
-      settingsRow('set-passing', 'Passing grade', G.fmtNum(st.passingGrade) + ' · courses below it are flagged at risk') +
-      settingsRow('set-assumed', 'Future courses assumed at', isNum(st.futureAssumed) ? G.fmtNum(st.futureAssumed) : G.fmtNum(assumed()) + ' (your Goal)') +
+      settingsRow('set-passing', 'Passing grade', passTxt(st.passingGrade) + ' · courses below it are flagged at risk') +
+      settingsRow('set-assumed', 'Future courses assumed at', isNum(st.futureAssumed) ? ptsTxt(st.futureAssumed) : ptsTxt(G.defaultAssumed({ tiers: st.tiers })) + ' (your Goal)') +
       '<div class="toggle-row"><span class="row-main">Default rounding<small style="display:block;color:var(--ink-soft);font-size:.8rem">For new courses</small></span><span style="width:160px">' +
-      segHTML('default-rule', [{ val: 5, label: '.5' }, { val: 6, label: '.6' }, { val: 0, label: 'Off', aria: 'No rounding' }], st.defaultThreshold) + '</span></div></section>';
+      segHTML('default-rule', ruleSeg(true), st.defaultThreshold) + '</span></div></section>';
 
     h += '<section class="card card-flush"><div class="card-head"><h3>Goals</h3><button class="text-btn text-btn-sm" data-act="edit-tiers">Edit</button></div>' +
-      (st.tiers.length ? st.tiers.map(function (t) { return '<div class="row"><span class="row-main"><span class="row-title">' + esc(t.name) + '</span></span><span class="row-end"><span class="score num">' + G.fmtNum(t.target) + '</span></span></div>'; }).join('')
+      (st.tiers.length ? st.tiers.map(function (t) { return '<div class="row"><span class="row-main"><span class="row-title">' + esc(t.name) + '</span></span><span class="row-end"><span class="score num">' + ptsTxt(t.target) + '</span></span></div>'; }).join('')
         : '<p class="hint">No goals set. Tap Edit to add one.</p>') + '</section>';
 
     h += '<section class="card card-flush"><div class="card-head"><h3>Your data</h3></div>' +
@@ -2496,15 +2905,27 @@
   }
 
   // A single number, e.g. passing grade or total courses.
+  // o.kind: 'grade' (a grade in the grading system's own numbers, letters too) or 'points'
+  // (average units: a GPA, or a grade). Mexico 0-10 reads and shows them as plain numbers.
   function numberSheet(o) {
+    var kind = o.kind && !SY().isMx ? o.kind : null;
+    var shown = !isNum(o.value) ? '' : kind === 'grade' ? sc(o.value, 4) : kind === 'points' ? ptsTxt(o.value, 4) : G.fmtNum(o.value, 4);
     openSheet('<h2>' + esc(o.title) + '</h2>' + (o.text ? '<p class="sheet-text">' + esc(o.text) + '</p>' : '') +
-      '<div class="field"><input type="text" inputmode="decimal" id="numIn" value="' + (isNum(o.value) ? esc(G.fmtNum(o.value, 4)) : '') + '" placeholder="' + esc(o.placeholder || '') + '"></div>' +
+      '<div class="field"><input type="text" inputmode="' + (kind === 'grade' && SY().letters ? 'text' : 'decimal') + '" autocorrect="off" autocapitalize="characters" spellcheck="false" id="numIn" value="' + esc(shown) + '" placeholder="' + esc(o.placeholder || '') + '"></div>' +
       '<div class="field-error" data-main></div><div class="sheet-actions">' + (o.allowEmpty && isNum(o.value) ? '<button class="btn" data-act="clear">' + esc(o.clearLabel || 'Clear') + '</button>' : '<button class="btn" data-act="cancel">Cancel</button>') +
       '<button class="btn btn-primary" data-act="save">Save</button></div>', function (bd) {
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts.clear = function () { closeSheet(bd); o.onSave(null); };
       bd._acts.save = function () {
         var v = num(val(bd, '#numIn'));
+        if (kind && val(bd, '#numIn').trim()) {
+          var p = kind === 'grade' ? G.parseScore(val(bd, '#numIn')) : null;
+          v = kind === 'grade' ? (p ? p.score : NaN) : ptsFromText(val(bd, '#numIn'));
+          if (!isNum(v)) { setErr(bd, kind === 'points' && SY().gpa ? 'Enter a GPA from 0 to ' + G.fmtNum(SY().maxPoints, 2) + '.' : 'Enter a grade from ' + scaleText() + '.'); return; }
+          closeSheet(bd);
+          o.onSave(v);
+          return;
+        }
         if (v === null) {
           if (o.allowEmpty) { closeSheet(bd); o.onSave(null); return; }
           setErr(bd, 'Enter a number.'); return;
@@ -2530,7 +2951,7 @@
       '<div class="field"><label for="tDates">Dates <span class="opt">optional</span></label><input type="text" id="tDates" maxlength="40" placeholder="' + esc(datesExample(t.kind, t.year)) + '" value="' + esc(t.dates) + '"></div>' +
       '<div class="field"><label for="tLabel">Name <span class="opt">optional</span></label><input type="text" id="tLabel" maxlength="40" placeholder="' + esc(termLabel({ kind: t.kind, number: t.number, year: t.year })) + '" value="' + esc(t.label) + '"></div>' +
       '<div class="field"><label for="tPlanned">Planned courses <span class="opt">optional</span></label><input type="text" inputmode="numeric" id="tPlanned" placeholder="For a future term" value="' + (t.planned || '') + '">' +
-      '<p class="field-hint">For terms you haven’t started: how many courses you expect. They count at ' + G.fmtNum(assumed()) + ' in projections until you add them.</p></div>' +
+      '<p class="field-hint">For terms you haven’t started: how many courses you expect. They count at ' + sc(assumed()) + ' in projections until you add them.</p></div>' +
       '<div class="field-error" data-main></div>' +
       (isNew ? '' : '<div class="btn-row" style="margin-top:0"><button class="btn btn-sm" data-act="earlier">Move earlier</button><button class="btn btn-sm" data-act="later">Move later</button></div>') +
       '<div class="sheet-actions"><button class="btn" data-act="cancel">Cancel</button><button class="btn btn-primary" data-act="save">' + (isNew ? 'Add term' : 'Save') + '</button></div>' +
@@ -2625,9 +3046,10 @@
       '<div class="field"><label for="cName">Course name</label><input type="text" id="cName" maxlength="60" autocomplete="off" placeholder="Statistics" value="' + esc(c.name) + '"></div>' +
       '<div class="field"><label for="cProf">Professor <span class="opt">optional</span></label><input type="text" id="cProf" maxlength="60" autocomplete="off" value="' + esc(c.professor) + '"></div>' +
       (terms.length > 1 || !isNew ? '<div class="field"><label for="cTerm">Term</label><select id="cTerm">' + terms.map(function (t) { return '<option value="' + t.id + '"' + (t.id === c.termId ? ' selected' : '') + '>' + esc(termLabel(t)) + '</option>'; }).join('') + '</select></div>' : '') +
+      (SY().credits ? '<div class="field"><label for="cCredits">Credits <span class="opt">optional</span></label><input type="text" inputmode="decimal" id="cCredits" autocomplete="off" placeholder="' + G.fmtNum(SY().defCredits, 2) + '" value="' + (isNum(c.credits) ? G.fmtNum(c.credits, 2) : '') + '"><p class="field-hint">Empty counts as ' + G.fmtNum(SY().defCredits, 2) + '. Your ' + avgWord() + ' weighs each course by its credits.</p></div>' : '') +
       (isNew ? '<div class="field-inline"><span>Already finished<small style="display:block;color:var(--ink-soft);font-size:.8rem">You have the final grade</small></span>' + switchHTML('c-finished', finished) + '</div>' +
-        '<div class="field" id="finishedFields"><label for="cFinal">Final grade</label><input type="text" inputmode="decimal" id="cFinal" autocomplete="off" placeholder="10, or 9.47 if it has decimals">' +
-        '<p class="field-hint" id="finalHint">As the school posted it. Counts toward your official average.</p></div>' : '') +
+        '<div class="field" id="finishedFields"><label for="cFinal">Final grade</label><input type="text" inputmode="' + (SY().letters ? 'text' : 'decimal') + '" autocorrect="off" autocapitalize="characters" spellcheck="false" id="cFinal" autocomplete="off" placeholder="' + (SY().isMx ? '10, or 9.47 if it has decimals' : esc(postedExamples())) + '">' +
+        '<p class="field-hint" id="finalHint">As the school posted it. Counts toward your official ' + avgWord() + '.</p></div>' : '') +
       '<div id="planFields"><div class="field"><span class="field-label">How it’s graded</span>' + segHTML('c-mode', [{ val: 'weighted', label: 'Weighted' }, { val: 'single', label: 'Single grade' }], mode) + '</div>' +
       '<div id="weightedFields">' + (isNew ?
         '<div class="field"><span class="field-label">Categories and weights</span>' +
@@ -2638,15 +3060,15 @@
  '<p class="field-hint">You can add items to each category now or later.</p></div>'
         : '<p class="field-hint" style="margin:-0.4rem 0 1rem">Edit categories from the course screen.</p>') + '</div>' +
       '<div id="singleFields"><p class="field-hint" style="margin:-0.4rem 0 0.8rem">No grades until the end. Enter what you expect; it counts as an estimate.</p>' +
-      '<div class="field-trio"><div class="field"><label for="sExp">Expected</label><input type="text" inputmode="decimal" id="sExp" value="' + (isNum(s.expected) ? s.expected : '') + '" placeholder="9"></div>' +
-      '<div class="field"><label for="sLow">Low <span class="opt">opt.</span></label><input type="text" inputmode="decimal" id="sLow" value="' + (isNum(s.low) ? s.low : '') + '"></div>' +
-      '<div class="field"><label for="sHigh">High <span class="opt">opt.</span></label><input type="text" inputmode="decimal" id="sHigh" value="' + (isNum(s.high) ? s.high : '') + '"></div></div></div></div>' +
+      '<div class="field-trio"><div class="field"><label for="sExp">Expected</label><input type="text" inputmode="' + gradeMode() + '" autocorrect="off" autocapitalize="characters" spellcheck="false" id="sExp" value="' + singleVal(s.expected) + '" placeholder="' + (SY().isMx ? '9' : G.fmtNum(SY().toD(9), SY().stepDec)) + '"></div>' +
+      '<div class="field"><label for="sLow">Low <span class="opt">opt.</span></label><input type="text" inputmode="' + gradeMode() + '" autocorrect="off" autocapitalize="characters" spellcheck="false" id="sLow" value="' + singleVal(s.low) + '"></div>' +
+      '<div class="field"><label for="sHigh">High <span class="opt">opt.</span></label><input type="text" inputmode="' + gradeMode() + '" autocorrect="off" autocapitalize="characters" spellcheck="false" id="sHigh" value="' + singleVal(s.high) + '"></div></div></div></div>' +
       (isNew ? moreToggleHTML('c-more', 'cMoreNote') : '') +
       '<div id="cMore"' + (isNew ? ' class="hidden"' : '') + '>' +
-      '<div class="field"><span class="field-label">Rounding rule</span>' + segHTML('c-rule', [{ val: 5, label: 'From .5' }, { val: 6, label: 'From .6' }, { val: 0, label: 'None' }], threshold) +
+      '<div class="field"><span class="field-label">Rounding rule</span>' + segHTML('c-rule', ruleSeg(false), threshold) +
       '<p class="field-hint" id="ruleHint"></p></div>' +
       '<div class="field-inline"><span>Rule unconfirmed</span>' + switchHTML('c-rule-unc', c.rounding.unconfirmed) + '</div>' +
-      '<div class="field-inline"><span>Counts toward average</span>' + switchHTML('c-counts', c.counts) + '</div></div>' +
+      '<div class="field-inline"><span>' + (SY().gpa ? 'Counts toward GPA' : 'Counts toward average') + '</span>' + switchHTML('c-counts', c.counts) + '</div></div>' +
       '<div class="field-error" data-main></div>' +
       '<div class="sheet-actions"><button class="btn" data-act="cancel" id="cCancel">Cancel</button>' + (isNew ? '<button class="btn" data-act="save-another" id="cAnother">Add another</button>' : '') +
       '<button class="btn btn-primary" data-act="save">' + (isNew ? 'Add course' : 'Save') + '</button></div>';
@@ -2654,10 +3076,18 @@
       function finalHint() {
         var node = q(bd, '#finalHint');
         if (!node) return;
+        if (!SY().isMx) {
+          var p = G.parseScore(val(bd, '#cFinal')), f = p ? G.roundFinal(p.score, threshold) : null;
+          node.textContent = !p ? 'As the school posted it. Counts toward your official ' + avgWord() + '.'
+            : !G.onStep(p.score) ? rawTxt(p.score, threshold) + ' rounds to ' + finTxt(f) + ' in your official ' + avgWord() + '.'
+              : SY().letters ? 'Counts as ' + aFin(f) + ' in your official ' + avgWord() + '.'
+                : 'As the school posted it. Counts toward your official average.';
+          return;
+        }
         var v = num(val(bd, '#cFinal'));
         node.textContent = v !== null && !isNaN(v) && v >= 0 && v <= 10 && Math.round(v) !== v
-          ? (threshold === 0 ? 'Counts as ' + G.fmtFinal(G.roundFinal(v, 0)) + ' in your official average.'
-            : G.fmtRaw(v, threshold) + ' rounds to ' + G.roundFinal(v, threshold) + ' in your official average.')
+          ? (threshold === 0 ? 'Counts as ' + finTxt(G.roundFinal(v, 0)) + ' in your official average.'
+            : rawTxt(v, threshold) + ' rounds to ' + finTxt(G.roundFinal(v, threshold)) + ' in your official average.')
           : 'As the school posted it. Counts toward your official average.';
       }
       function sync() {
@@ -2666,7 +3096,7 @@
         q(bd, '#singleFields').classList.toggle('hidden', mode !== 'single');
         if (q(bd, '#finishedFields')) q(bd, '#finishedFields').classList.toggle('hidden', !finished);
         if (q(bd, '#cAnother')) q(bd, '#cAnother').classList.toggle('hidden', !finished);
-        q(bd, '#ruleHint').textContent = threshold === 6 ? '8.6 becomes 9, and 8.5 stays 8.' : threshold === 0 ? '8.76 stays 8.76. Nothing is rounded.' : '8.5 becomes 9, and 9.49 stays 9.';
+        q(bd, '#ruleHint').textContent = ruleExample(threshold, true);
         if (q(bd, '#cMoreNote')) q(bd, '#cMoreNote').textContent = ruleText(threshold);
         finalHint();
       }
@@ -2747,7 +3177,10 @@
         var termPick = q(bd, '#cTerm') ? val(bd, '#cTerm') : c.termId;
         if (!termPick) { setErr(bd, 'Add a term first.'); return; }
         if (finished) {
+          var cr = readCredits(bd);
+          if (cr === false) return;
           var fin = num(val(bd, '#cFinal'));
+          if (!SY().isMx) { var pf = G.parseScore(val(bd, '#cFinal')); fin = pf ? pf.score : null; if (fin === null) { setErr(bd, 'Enter the final grade, from ' + scaleText() + '.'); return; } }
           if (fin === null || isNaN(fin) || fin < 0 || fin > 10) { setErr(bd, 'Enter the final grade, from 0 to 10.'); return; }
           var done = {
             id: S.uid('c'), termId: termPick, name: name, professor: val(bd, '#cProf').trim(),
@@ -2756,15 +3189,18 @@
             categories: [], altGrading: null, note: null, expectedPending: null,
             single: { expected: null, low: null, high: null }, adjustments: [], createdAt: Date.now()
           };
+          if (isNum(cr)) done.credits = cr;
           data.courses.push(done);
           closeSheet(bd);
-          commit(name + (Math.round(fin) === fin ? '' : ' · ' + G.fmtRaw(fin, threshold)));
+          commit(name + ((SY().isMx ? Math.round(fin) === fin : G.onStep(fin)) ? '' : ' · ' + rawTxt(fin, threshold)));
           if (another) setTimeout(function () { courseSheet(null, termPick, { finished: true }); }, 250);
           return;
         }
-        var exp = num(val(bd, '#sExp')), low = num(val(bd, '#sLow')), high = num(val(bd, '#sHigh'));
+        var credits = readCredits(bd);
+        if (credits === false) return;
+        var exp = singleRead(val(bd, '#sExp')), low = singleRead(val(bd, '#sLow')), high = singleRead(val(bd, '#sHigh'));
         var bad = [exp, low, high].some(function (v) { return v !== null && (isNaN(v) || v < 0 || v > 10); });
-        if (mode === 'single' && bad) { setErr(bd, 'Grades go from 0 to 10.'); return; }
+        if (mode === 'single' && bad) { setErr(bd, SY().isMx ? 'Grades go from 0 to 10.' : 'Grades go from ' + scaleText() + '.'); return; }
         if (mode === 'single' && low !== null && high !== null && low > high) { setErr(bd, 'Low should be below high.'); return; }
         var cats = [];
         if (isNew && mode === 'weighted') {
@@ -2782,6 +3218,7 @@
         target.rounding = { threshold: threshold, unconfirmed: q(bd, '[data-sw="c-rule-unc"]').checked };
         target.mode = mode;
         target.counts = q(bd, '[data-sw="c-counts"]').checked;
+        if (SY().credits) { if (isNum(credits)) target.credits = credits; else delete target.credits; }
         target.single = { expected: mode === 'single' ? exp : (target.single && target.single.expected), low: mode === 'single' ? low : (target.single && target.single.low), high: mode === 'single' ? high : (target.single && target.single.high) };
         if (isNew) {
           target.categories = cats.map(function (g) { return { id: S.uid('g'), name: g.name, weight: g.weight, items: [] }; });
@@ -2796,6 +3233,30 @@
         }
       }
     });
+  }
+
+  // An item's grade as shown in lists: "17/20", "8.9", "89%".
+  function itemGradeTxt(x) {
+    if (isNum(x.points) && isNum(x.max)) return G.fmtNum(x.points, 4) + '/' + G.fmtNum(x.max, 4);
+    return SY().isMx ? G.fmtNum(x.score, 4) : sc(x.score, 4) + G.unitOf();
+  }
+  function gradeMode() { return SY().letters ? 'text' : 'decimal'; }
+  // A single-grade course's grades, shown and typed in the system's own numbers.
+  function singleVal(x) { return !isNum(x) ? '' : SY().isMx ? String(x) : sc(x, 4); }
+  function singleRead(text) {
+    if (SY().isMx) return num(text);
+    if (!String(text || '').trim()) return null;
+    var p = G.parseScore(text);
+    return p ? p.score : NaN;
+  }
+  // The credits box: a number, null when empty, or false after showing an error.
+  function readCredits(bd) {
+    var box = q(bd, '#cCredits');
+    if (!box) return null;
+    var v = num(box.value);
+    if (v === null) return null;
+    if (isNaN(v) || v <= 0 || v > 99) { setErr(bd, 'Credits go from 0 to 99. Or leave it empty.'); return false; }
+    return v;
   }
 
   // ---------- categories and weights ----------
@@ -2931,7 +3392,7 @@
       '<button class="add-row" data-act="alt-new" style="padding-left:0"><svg><use href="#sym-plus"/></svg>Add an item</button>' +
       '<div id="altNew" class="alt-new hidden">' +
         '<div class="field"><label for="anName">Name</label><input type="text" id="anName" maxlength="60" autocomplete="off" placeholder="Final project"></div>' +
-        '<div class="field"><label for="anScore">Grade <span class="opt">optional</span></label><input type="text" id="anScore" inputmode="decimal" autocomplete="off" placeholder="8.9 or 17/20"><p class="field-hint">Leave empty if it’s not graded yet.</p></div>' +
+        '<div class="field"><label for="anScore">Grade <span class="opt">optional</span></label><input type="text" id="anScore" inputmode="' + gradeMode() + '" autocorrect="off" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="' + esc(gradePH()) + '"><p class="field-hint">Leave empty if it’s not graded yet.</p></div>' +
         (c.categories.length > 1 ? '<div class="field"><label for="anOwn">In this class</label><select id="anOwn" translate="no">' + c.categories.map(function (g) { return '<option value="' + esc(g.id) + '">' + esc(g.name) + '</option>'; }).join('') + '</select></div>' : '') +
         '<div class="field"><label for="anAlt">In option B</label><select id="anAlt" translate="no"></select></div>' +
         '<div class="field-error" id="anErr"></div>' +
@@ -2958,7 +3419,7 @@
       function drawItems() {
         q(bd, '#altItems').innerHTML = items.length ? items.map(function (it, i) {
           var x = it.item;
-          var gradeTxt = it.fresh && x.status !== 'graded' ? 'New' : x.status !== 'graded' ? 'Pending' : isNum(x.points) && isNum(x.max) ? G.fmtNum(x.points, 4) + '/' + G.fmtNum(x.max, 4) : G.fmtNum(x.score, 4);
+          var gradeTxt = it.fresh && x.status !== 'graded' ? 'New' : x.status !== 'graded' ? 'Pending' : itemGradeTxt(x);
           var pend = x.status !== 'graded' && !it.fresh;
           return '<div class="alt-item"><span class="alt-item-name"><span class="row-title">' + esc(x.name) + '</span><small><b class="alt-grade' + (pend ? ' is-pending' : '') + '">' + esc(gradeTxt) + '</b><span>' + (it.fresh ? 'Goes in ' : 'Now in ') + esc(it.own.name) + '</span></small></span>' +
             '<select class="input alt-pick" data-n="' + i + '" translate="no" aria-label="Category for ' + esc(it.item.name) + '">' + optionsHTML(pickOf(it)) + '</select></div>';
@@ -3012,7 +3473,7 @@
         var name = val(bd, '#anName').trim();
         if (!name) { q(bd, '#anErr').textContent = 'Give the item a name.'; return; }
         var txt = val(bd, '#anScore').trim(), parsed = null;
-        if (txt) { parsed = G.parseScore(txt); if (!parsed) { q(bd, '#anErr').textContent = 'Enter a grade from 0 to 10, or points like 17/20. Or leave it empty.'; return; } }
+        if (txt) { parsed = G.parseScore(txt); if (!parsed) { q(bd, '#anErr').textContent = SY().isMx ? 'Enter a grade from 0 to 10, or points like 17/20. Or leave it empty.' : gradeBad() + ' Or leave it empty.'; return; } }
         var own = q(bd, '#anOwn') ? findCategory(c, val(bd, '#anOwn')) : c.categories[0];
         var it = { id: S.uid('i'), name: name, status: parsed ? 'graded' : 'pending', done: false,
           score: parsed ? parsed.score : null, points: parsed && isNum(parsed.max) ? parsed.points : null, max: parsed && isNum(parsed.max) ? parsed.max : null,
@@ -3144,7 +3605,7 @@
     function draw() {
       q(bd, '#adjRows').innerHTML = list.length ? '<div class="adj-row"><span class="edit-row-head">What</span><span class="edit-row-head">Points</span><span class="edit-row-head">Applied</span><span></span></div>' + list.map(function (a, i) {
         return '<div class="adj-row" data-i="' + i + '"><input class="input" data-f="label" value="' + esc(a.label) + '" placeholder="+1 point owed" maxlength="40">' +
-          '<input class="input" data-f="points" inputmode="decimal" value="' + (isNum(a.points) ? a.points : '') + '" placeholder="1">' +
+          '<input class="input" data-f="points" inputmode="decimal" value="' + (isNum(a.points) ? (SY().isMx ? a.points : adjTxt(a.points)) : '') + '" placeholder="' + (SY().isMx ? '1' : adjTxt(adjDefault())) + '">' +
           switchHTML('adj-confirm', a.confirmed, ' data-i="' + i + '"') +
           '<button class="mini-btn" data-act="remove-adj" data-i="' + i + '" aria-label="Remove"><svg><use href="#sym-close"/></svg></button></div>';
       }).join('') + '<p class="field-hint">Pending points don’t count until you switch them on.</p>' : '';
@@ -3153,13 +3614,15 @@
       var row = e.target.closest('.adj-row'); if (!row || !e.target.dataset.f) return;
       var a = list[+row.dataset.i];
       if (e.target.dataset.f === 'label') a.label = e.target.value;
-      else { var v = num(e.target.value.replace(/^\+/, '')); a.points = v === null || isNaN(v) ? null : v; }
+      else { var v = num(e.target.value.replace(/^\+/, '')); a.points = v === null || isNaN(v) ? null : SY().isMx ? v : G.deltaFromScale(v); }
     });
     bd._sws['adj-confirm'] = function (on, input) { list[+input.dataset.i].confirmed = on; };
-    bd._acts['add-adj'] = function () { list.push({ id: S.uid('a'), label: '', points: 1, confirmed: false }); draw(); };
+    bd._acts['add-adj'] = function () { list.push({ id: S.uid('a'), label: '', points: adjDefault(), confirmed: false }); draw(); };
     bd._acts['remove-adj'] = function (el) { list.splice(+el.dataset.i, 1); draw(); };
     draw();
   }
+  // A new bonus starts at 1 point of the system's own scale (0.3 on a short one like Germany's).
+  function adjDefault() { var s = SY(); return s.isMx ? 1 : G.deltaFromScale(s.span >= 10 ? 1 : 0.3); }
   function cleanAdj(list) {
     return list.filter(function (a) { return isNum(a.points) && a.points !== 0; }).map(function (a) { return { id: a.id || S.uid('a'), label: (a.label || '').trim(), points: a.points, confirmed: !!a.confirmed }; });
   }
@@ -3172,7 +3635,7 @@
     if (!cat) return;
     var status = it.status;
     var adj = it.adjustments.map(function (a) { return { id: a.id, label: a.label, points: a.points, confirmed: a.confirmed }; });
-    var scoreText = isNum(it.points) && isNum(it.max) ? G.fmtNum(it.points, 4) + '/' + G.fmtNum(it.max, 4) : (isNum(it.score) ? G.fmtNum(it.score, 4) : '');
+    var scoreText = isNum(it.points) && isNum(it.max) ? G.fmtNum(it.points, 4) + '/' + G.fmtNum(it.max, 4) : (isNum(it.score) ? (SY().isMx ? G.fmtNum(it.score, 4) : sc(it.score, 4)) : '');
     var share = shareHint(c, cat, isNew);
     var moreOpen = isNum(it.weight) || it.adjustments.length > 0;
     var html = '<h2>' + (isNew ? 'New item' : 'Edit item') + '</h2>' +
@@ -3180,7 +3643,7 @@
       (c.categories.length > 1 ? '<div class="field"><label for="iCat">Category</label><select id="iCat">' + c.categories.map(function (g) { return '<option value="' + g.id + '"' + (g.id === cat.id ? ' selected' : '') + '>' + esc(g.name) + ' (' + G.fmtNum(g.weight) + '%)</option>'; }).join('') + '</select></div>' : '') +
       '<div class="field">' + segHTML('i-status', [{ val: 'graded', label: 'Graded' }, { val: 'pending', label: 'Pending' }], status) + '</div>' +
       '<div class="field-inline" id="doneField"><span>Done, waiting for grade<small style="display:block;color:var(--ink-soft);font-size:.8rem">Checked off in Coming up</small></span>' + switchHTML('i-done', !!it.done) + '</div>' +
-      '<div class="field" id="scoreField"><label for="iScore">Grade</label><input type="text" id="iScore" inputmode="decimal" autocomplete="off" placeholder="8.9 or 17/20" value="' + esc(scoreText) + '"><p class="field-hint" id="scoreHint">Out of 10, or as points like 17/20.</p></div>' +
+      '<div class="field" id="scoreField"><label for="iScore">Grade</label><input type="text" id="iScore" inputmode="' + gradeMode() + '" autocorrect="off" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="' + esc(gradePH()) + '" value="' + esc(scoreText) + '"><p class="field-hint" id="scoreHint">' + esc(gradeHint()) + '</p></div>' +
       '<div class="field"><label for="iDate">Date <span class="opt">optional</span></label><input type="date" id="iDate" value="' + (it.date || '') + '"></div>' +
       moreToggleHTML('i-more', '', moreOpen) +
       '<div id="iMore"' + (moreOpen ? '' : ' class="hidden"') + '>' +
@@ -3199,8 +3662,9 @@
       function preview() {
         var p = G.parseScore(val(bd, '#iScore'));
         var hint = q(bd, '#scoreHint');
-        if (p && isNum(p.max)) hint.textContent = 'That’s ' + G.fmtNum(p.score, 4) + ' out of 10.';
-        else hint.textContent = 'Out of 10, or as points like 17/20.';
+        if (p && isNum(p.max)) hint.textContent = SY().isMx ? 'That’s ' + G.fmtNum(p.score, 4) + ' out of 10.' : thatIs(p);
+        else if (p && p.letter) hint.textContent = thatIs(p);
+        else hint.textContent = gradeHint();
       }
       bd._acts['i-more'] = function (btn) { toggleMore(btn, q(bd, '#iMore')); };
       bd._segs['i-status'] = function (v) { status = v; sync(); };
@@ -3220,7 +3684,7 @@
         var parsed = null;
         if (status === 'graded') {
           parsed = G.parseScore(val(bd, '#iScore'));
-          if (!parsed) { setErr(bd, 'Enter a grade from 0 to 10, or points like 17/20. Or mark it pending.'); return; }
+          if (!parsed) { setErr(bd, SY().isMx ? 'Enter a grade from 0 to 10, or points like 17/20. Or mark it pending.' : gradeBad() + ' Or mark it pending.'); return; }
         }
         var w = num(val(bd, '#iWeight'));
         if (w !== null && (isNaN(w) || w <= 0 || w > 100)) { setErr(bd, 'Weight is a % of the course, from 0 to 100. Or leave it empty.'); return; }
@@ -3238,7 +3702,7 @@
         if (found && newCat !== found.cat) found.cat.items = found.cat.items.filter(function (x) { return x !== target; });
         if (!found || newCat !== found.cat) newCat.items.push(target);
         closeSheet(bd);
-        commit(name + ' · ' + (status === 'pending' ? 'pending' : isNum(target.max) ? G.fmtNum(target.points, 4) + '/' + G.fmtNum(target.max, 4) : G.fmtNum(target.score, 4)));
+        commit(name + ' · ' + (status === 'pending' ? 'pending' : itemGradeTxt(target)));
         if (another) setTimeout(function () { itemSheet(c, null, newCat.id); }, 200);
       }
       bd._acts.save = function () { save(false); };
@@ -3286,7 +3750,7 @@
       var notes = finalsNotes(c, r);
       return '<div class="fg-row" data-id="' + c.id + '"><div class="fg-main"><span class="row-title">' + esc(c.name) + '</span>' +
         '<span class="row-sub">Expected ' + exp + (notes.length ? ' · ' + esc(notes.join(', ')) : '') + '</span></div>' +
-        '<div class="fg-end"><input class="fg-in" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="' + (isNum(r.expectedFinal) ? G.fmtFinal(r.expectedFinal) : '') + '" aria-label="Official final for ' + esc(c.name) + '"><span class="fg-fin" aria-live="polite"></span></div></div>';
+        '<div class="fg-end"><input class="fg-in" type="text" inputmode="' + gradeMode() + '" autocorrect="off" autocapitalize="characters" spellcheck="false" autocomplete="off" enterkeyhint="next" placeholder="' + (isNum(r.expectedFinal) ? finTxt(r.expectedFinal) : '') + '" aria-label="Official final for ' + esc(c.name) + '"><span class="fg-fin" aria-live="polite"></span></div></div>';
     }).join('');
     var done = already.length ? '<div class="sheet-section">Already final</div><div class="fg-done">' + already.map(function (c) {
       return '<div class="fg-row is-final"><span class="row-title">' + esc(c.name) + '</span>' + gradeHTML(c, result(c), 'is-final fg-final') + '</div>';
@@ -3299,6 +3763,7 @@
       function read(inp) {
         var text = inp.value.trim().replace(',', '.');
         if (!text) return { empty: true };
+        if (!SY().isMx) { var p = G.parseScore(text); return p ? { v: p.score } : { bad: true }; }
         var v = Number(text);
         return isFinite(v) && v >= 0 && v <= 10 ? { v: v } : { bad: true };
       }
@@ -3309,7 +3774,8 @@
           row.classList.toggle('is-bad', !!x.bad);
           row.classList.toggle('is-set', isNum(x.v));
           // A grade with decimals shows what it rounds to under this course's rule: 9.6 → 10.
-          row.querySelector('.fg-fin').textContent = isNum(x.v) && Math.round(x.v) !== x.v && thr(c) !== 0 ? '→ ' + G.roundFinal(x.v, thr(c)) : '';
+          row.querySelector('.fg-fin').textContent = !SY().isMx ? (isNum(x.v) && (SY().letters || (!G.onStep(x.v) && thr(c) !== 0)) ? '→ ' + finTxt(G.roundFinal(x.v, thr(c))) : '')
+            : isNum(x.v) && Math.round(x.v) !== x.v && thr(c) !== 0 ? '→ ' + G.roundFinal(x.v, thr(c)) : '';
           setErr(bd, '');
         });
         inp.addEventListener('keydown', function (e) {
@@ -3326,7 +3792,7 @@
           if (x.bad) bad = true;
           else if (isNum(x.v)) picks.push({ c: courseById(inp.closest('.fg-row').dataset.id), v: x.v });
         });
-        if (bad) { setErr(bd, 'Finals go from 0 to 10.'); return; }
+        if (bad) { setErr(bd, SY().isMx ? 'Finals go from 0 to 10.' : 'Finals go from ' + scaleText() + '.'); return; }
         if (!picks.length) { setErr(bd, 'Type at least one final grade, or tap Cancel.'); return; }
         var before = G.summarize(data);
         picks.forEach(function (p) { p.c.posted = p.v; p.c.done = true; });
@@ -3351,7 +3817,7 @@
     }
     var h = '<h2>' + esc(termLabel(t)) + '</h2><p class="sheet-text">' + plural(saved, 'final') + ' saved. ' +
       (left ? plural(left, 'course') + ' still in progress.' : 'Every course in this term is final.') + '</p><div class="fs-card">' +
-      line(left ? 'Term average so far' : 'Term average', null, tavg.average) +
+      line(SY().gpa ? (left ? 'Term GPA so far' : 'Term GPA') : (left ? 'Term average so far' : 'Term average'), null, tavg.average) +
       line('Cumulative', before.official, after.official, 'official') +
       (after.remaining > 0 ? line('Projected', before.projected, after.projected) : '') + '</div>';
     if (after.tiers.length) {
@@ -3372,7 +3838,7 @@
 
   function adjustmentsSheet(c) {
     var adj = c.adjustments.map(function (a) { return { id: a.id, label: a.label, points: a.points, confirmed: a.confirmed }; });
-    if (!adj.length) adj.push({ id: S.uid('a'), label: '', points: 1, confirmed: false });
+    if (!adj.length) adj.push({ id: S.uid('a'), label: '', points: adjDefault(), confirmed: false });
     openSheet('<h2>Course adjustments</h2><p class="sheet-text">Points added to (or taken off) the whole course grade, like a participation bonus. Leave one switched off until it’s confirmed.</p>' +
       adjEditorHTML(adj) + '<div class="sheet-actions"><button class="btn" data-act="cancel">Cancel</button><button class="btn btn-primary" data-act="save">Save</button></div>', function (bd) {
       wireAdjEditor(bd, adj);
@@ -3384,10 +3850,10 @@
   function expectedSheet(c) {
     var r = result(c);
     var useSet = isNum(c.expectedPending);
-    var avgLabel = r.gradedWeight > 0 ? 'My average (' + G.fmtRaw(r.earned / r.gradedWeight, thr(c)) + ')' : 'Assumed (' + G.fmtNum(assumed()) + ')';
+    var avgLabel = r.gradedWeight > 0 ? 'My average (' + rawTxt(r.earned / r.gradedWeight, thr(c)) + ')' : 'Assumed (' + sc(assumed()) + ')';
     openSheet('<h2>Expected case</h2><p class="sheet-text">What should pending items count as in the expected projection?</p>' +
       '<div class="field">' + segHTML('exp-mode', [{ val: 'avg', label: esc(avgLabel) }, { val: 'set', label: 'A number' }], useSet ? 'set' : 'avg') + '</div>' +
-      '<div class="field" id="expField"><input type="text" inputmode="decimal" id="expIn" placeholder="10" value="' + (useSet ? c.expectedPending : '') + '"></div>' +
+      '<div class="field" id="expField"><input type="text" inputmode="' + gradeMode() + '" autocorrect="off" autocapitalize="characters" spellcheck="false" id="expIn" placeholder="' + (SY().isMx ? '10' : G.fmtNum(SY().best, 2)) + '" value="' + (useSet ? singleVal(c.expectedPending) : '') + '"></div>' +
       '<div class="field-error" data-main></div><div class="sheet-actions"><button class="btn" data-act="cancel">Cancel</button><button class="btn btn-primary" data-act="save">Save</button></div>', function (bd) {
       function sync() { q(bd, '#expField').classList.toggle('hidden', !useSet); }
       bd._segs['exp-mode'] = function (v) { useSet = v === 'set'; sync(); if (useSet) q(bd, '#expIn').focus(); };
@@ -3395,8 +3861,8 @@
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts.save = function () {
         if (useSet) {
-          var v = num(val(bd, '#expIn'));
-          if (v === null || isNaN(v) || v < 0 || v > 10) { setErr(bd, 'Enter a grade from 0 to 10.'); return; }
+          var v = singleRead(val(bd, '#expIn'));
+          if (v === null || isNaN(v) || v < 0 || v > 10) { setErr(bd, gradeRangeErr() + '.'); return; }
           c.expectedPending = v;
         } else c.expectedPending = null;
         closeSheet(bd); commit('Expected case');
@@ -3408,14 +3874,14 @@
 
   function tiersSheet() {
     var rows = data.settings.tiers.map(function (t) { return { id: t.id, name: t.name, target: t.target }; });
-    openSheet('<h2>Goals</h2><p class="sheet-text">Each goal is checked against your unrounded cumulative average. 9.47 doesn’t reach 9.5.</p>' +
+    openSheet('<h2>Goals</h2><p class="sheet-text">' + esc(goalsText()) + '</p>' +
       '<div id="tierRows" class="edit-rows"></div><button class="add-row" data-act="add" style="border-top:none;padding-left:0"><svg><use href="#sym-plus"/></svg>Add a goal</button>' +
       '<div class="field-error" data-main></div><div class="btn-row"><button class="btn btn-sm" data-act="reset">Reset to defaults</button></div>' +
       '<div class="sheet-actions"><button class="btn" data-act="cancel">Cancel</button><button class="btn btn-primary" data-act="save">Save</button></div>', function (bd) {
       function draw() {
         q(bd, '#tierRows').innerHTML = rows.map(function (r, i) {
           return '<div class="edit-row" data-i="' + i + '"><input class="input" data-f="name" value="' + esc(r.name) + '" placeholder="Goal" maxlength="30">' +
-            '<input class="input" data-f="target" inputmode="decimal" value="' + (isNum(r.target) ? r.target : '') + '" placeholder="9.0">' +
+            '<input class="input" data-f="target" inputmode="decimal" value="' + (isNum(r.target) ? (SY().isMx ? r.target : ptsTxt(r.target, 4)) : '') + '" placeholder="' + (SY().isMx ? '9.0' : ptsTxt(defaultTargets(data.grading).goal)) + '">' +
             '<button class="mini-btn" data-act="remove" data-i="' + i + '" aria-label="Remove"><svg><use href="#sym-close"/></svg></button></div>';
         }).join('');
       }
@@ -3423,16 +3889,21 @@
         var row = e.target.closest('.edit-row'); if (!row) return;
         var r = rows[+row.dataset.i];
         if (e.target.dataset.f === 'name') r.name = e.target.value;
-        else { var v = num(e.target.value); r.target = v === null || isNaN(v) ? null : v; }
+        else { var v = SY().isMx ? num(e.target.value) : ptsFromText(e.target.value); r.target = v === null || isNaN(v) ? null : v; }
       });
       bd._acts.add = function () { rows.push({ id: S.uid('tier'), name: '', target: null }); draw(); };
       bd._acts.remove = function (el) { rows.splice(+el.dataset.i, 1); draw(); };
-      bd._acts.reset = function () { rows = S.defaultTiers(); draw(); };
+      bd._acts.reset = function () {
+        var dt = defaultTargets(data.grading);
+        rows = S.defaultTiers();
+        rows.forEach(function (r) { r.target = dt[r.id]; if (I.getLang() === 'es' && SPANISH_TIER_NAMES[r.name]) r.name = SPANISH_TIER_NAMES[r.name]; });
+        draw();
+      };
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts.save = function () {
         for (var i = 0; i < rows.length; i++) {
           if (!rows[i].name.trim()) { setErr(bd, 'Every goal needs a name.'); return; }
-          if (!isNum(rows[i].target) || rows[i].target <= 0 || rows[i].target > 10) { setErr(bd, 'Targets go from 0 to 10.'); return; }
+          if (!isNum(rows[i].target) || rows[i].target <= 0 || rows[i].target > SY().maxPoints + 1e-9) { setErr(bd, targetsErr()); return; }
         }
         data.settings.tiers = rows.map(function (r) { return { id: r.id, name: r.name.trim(), target: r.target }; }).sort(function (a, b) { return a.target - b.target; });
         closeSheet(bd); commit();
@@ -3535,6 +4006,8 @@
     function apply() {
       data = parsed;
       persist();
+      // Lets a sync layer treat the restored copy as your own new change.
+      try { document.dispatchEvent(new CustomEvent('aceit:restored')); } catch (e) {}
       if (bd) closeSheet(bd);
       hideSetup();
       popToRoot();
@@ -3578,16 +4051,26 @@
   var setup = null;
 
   function showSetup() {
-    setup = { step: langPref() ? 0 : -1, total: data.settings.totalCourses, passing: data.settings.passingGrade, tiers: data.settings.tiers.map(function (t) { return { id: t.id, name: t.name, target: t.target }; }), threshold: data.settings.defaultThreshold };
+    setup = { step: langPref() ? 0 : -1, total: data.settings.totalCourses, passing: data.settings.passingGrade, tiers: data.settings.tiers.map(function (t) { return { id: t.id, name: t.name, target: t.target }; }), threshold: data.settings.defaultThreshold,
+      draft: gradingDraft(data.grading), grading: G.normGrading(data.grading) };
+    setup.basis = JSON.stringify(setup.grading);
+    // Language already chosen as Spanish (say, setup left halfway): goals get Spanish names too.
+    if (langPref() && I.getLang() === 'es') setup.tiers.forEach(function (t) { if (SPANISH_TIER_NAMES[t.name]) t.name = SPANISH_TIER_NAMES[t.name]; });
     $('setup').classList.remove('hidden');
     renderSetup();
   }
   function hideSetup() { $('setup').classList.add('hidden'); setup = null; }
 
+  // Return in a setup field closes the keyboard, so the Continue button under it can be reached.
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (e.key === 'Enter' && t && t.tagName === 'INPUT' && t.closest && t.closest('#setup')) { e.preventDefault(); t.blur(); }
+  });
   function renderSetup() {
     var el = $('setup');
     var s = setup;
-    var progress = function (n) { return '<div class="setup-progress">' + [1, 2, 3].map(function (i) { return '<i class="' + (i <= n ? 'is-on' : '') + '"></i>'; }).join('') + '</div>'; };
+    G.setSystem(s.grading);   // setup shows numbers in the system being picked
+    var progress = function (n) { return '<div class="setup-progress">' + [1, 2, 3, 4].map(function (i) { return '<i class="' + (i <= n ? 'is-on' : '') + '"></i>'; }).join('') + '</div>'; };
     var h = '<div class="setup-inner">';
     if (s.step === -1) {
       // Shown in both languages, before anything else.
@@ -3604,21 +4087,22 @@
         '<button class="btn btn-lg btn-block" data-act="setup-restore">Restore from backup</button>' +
         '<p class="setup-small">Everything stays on this iPhone. No account, no cloud.</p></div>';
     } else if (s.step === 1) {
-      h += progress(1) + '<h2>Your degree</h2><p class="setup-lede">You can change these any time in Settings.</p>' +
+      h += progress(1) + '<h2>How you’re graded</h2><p class="setup-lede">Pick your school’s grading system. You can change it any time in Settings.</p>' +
+        gradingChoicesHTML(s.draft, 'setup-sys') + '<div class="field-error" id="suErr"></div>' + setupFoot();
+    } else if (s.step === 2) {
+      h += progress(2) + '<h2>Your degree</h2><p class="setup-lede">You can change these any time in Settings.</p>' +
         '<div class="field"><label for="suTotal">Total courses in your degree <span class="opt">optional</span></label><input type="text" inputmode="numeric" id="suTotal" placeholder="Skip for now" value="' + (s.total || '') + '">' +
         '<p class="field-hint">Only needed to plan the whole degree. Without it, predictions use the courses you add.</p></div>' +
-        '<div class="field"><label for="suPass">Passing grade</label><input type="text" inputmode="decimal" id="suPass" value="' + G.fmtNum(s.passing) + '"><p class="field-hint">Courses heading below it get flagged.</p></div>' +
+        '<div class="field"><label for="suPass">Passing grade</label><input type="text" inputmode="' + (SY().letters ? 'text' : 'decimal') + '" autocorrect="off" autocapitalize="characters" spellcheck="false" id="suPass" value="' + (SY().isMx ? G.fmtNum(s.passing) : sc(s.passing, 4)) + '"><p class="field-hint">' + (SY().isMx ? 'Courses heading below it get flagged.' : 'Courses heading below it get flagged. Most schools on this system pass at ' + passTxt(usualPass(s.grading)) + '.') + '</p></div>' +
         '<div class="field-error" id="suErr"></div>' + setupFoot();
-    } else if (s.step === 2) {
-      h += progress(2) + '<h2>Your goals</h2><p class="setup-lede">Your cumulative is checked against each one, unrounded. Change them to fit your plans.</p>' +
-        '<div class="edit-rows">' + s.tiers.map(function (t, i) {
-          return '<div class="edit-row" style="grid-template-columns:minmax(0,1fr) 84px" data-i="' + i + '"><input class="input" data-f="name" value="' + esc(t.name) + '" maxlength="30"><input class="input" data-f="target" inputmode="decimal" value="' + G.fmtNum(t.target) + '"></div>';
-        }).join('') + '</div><div class="field-error" id="suErr"></div>' + setupFoot();
     } else if (s.step === 3) {
-      h += progress(3) + '<h2>How grades round</h2><p class="setup-lede">The default for new courses. You can set a different rule for any professor.</p>' +
-        '<button class="choice' + (s.threshold === 5 ? ' is-on' : '') + '" data-act="setup-rule" data-val="5"><b>Round up from .5</b><small>8.5 becomes 9, 9.49 stays 9, 9.5 becomes 10</small></button>' +
-        '<button class="choice' + (s.threshold === 6 ? ' is-on' : '') + '" data-act="setup-rule" data-val="6"><b>Round up from .6</b><small>8.6 becomes 9, 8.5 stays 8</small></button>' +
-        '<button class="choice' + (s.threshold === 0 ? ' is-on' : '') + '" data-act="setup-rule" data-val="0"><b>No rounding</b><small>8.76 stays 8.76</small></button>' + setupFoot('Add your first term');
+      h += progress(3) + '<h2>Your goals</h2><p class="setup-lede">' + (SY().gpa ? 'Your cumulative GPA is checked against each one, unrounded. Change them to fit your plans.' : 'Your cumulative is checked against each one, unrounded. Change them to fit your plans.') + '</p>' +
+        '<div class="edit-rows">' + s.tiers.map(function (t, i) {
+          return '<div class="edit-row" style="grid-template-columns:minmax(0,1fr) 84px" data-i="' + i + '"><input class="input" data-f="name" value="' + esc(t.name) + '" maxlength="30"><input class="input" data-f="target" inputmode="decimal" value="' + (SY().isMx ? G.fmtNum(t.target) : ptsTxt(t.target, 4)) + '"></div>';
+        }).join('') + '</div><div class="field-error" id="suErr"></div>' + setupFoot();
+    } else if (s.step === 4) {
+      h += progress(4) + '<h2>How grades round</h2><p class="setup-lede">' + (SY().letters ? 'How a course’s grade rounds before it gets its letter. The default for new courses; you can set a different rule for any professor.' : 'The default for new courses. You can set a different rule for any professor.') + '</p>' +
+        ruleChoicesHTML(s.threshold, 'setup-rule') + setupFoot('Add your first term');
     }
     h += '</div>';
     el.innerHTML = h;
@@ -3630,24 +4114,45 @@
   function setupCollect() {
     var el = $('setup');
     var err = el.querySelector('#suErr');
+    G.setSystem(setup.grading);
     if (setup.step === 1) {
-      var tot = num(el.querySelector('#suTotal').value), pass = num(el.querySelector('#suPass').value);
-      if (tot !== null && (isNaN(tot) || tot < 1 || tot > 200 || Math.round(tot) !== tot)) { err.textContent = 'Enter a whole number of courses, or leave it empty.'; return false; }
-      if (pass === null || isNaN(pass) || pass < 0 || pass > 10) { err.textContent = 'Enter a passing grade from 0 to 10.'; return false; }
-      setup.total = tot; setup.passing = pass;
+      readCustom(el, setup.draft);
+      var r = draftGrading(setup.draft);
+      if (r.error) { err.textContent = r.error; return false; }
+      setupSystem(r.grading);
     } else if (setup.step === 2) {
+      var tot = num(el.querySelector('#suTotal').value), pass = readPass(el.querySelector('#suPass').value);
+      if (tot !== null && (isNaN(tot) || tot < 1 || tot > 200 || Math.round(tot) !== tot)) { err.textContent = 'Enter a whole number of courses, or leave it empty.'; return false; }
+      if (pass === null) { err.textContent = 'Enter a passing grade from ' + scaleText() + '.'; return false; }
+      setup.total = tot; setup.passing = pass;
+    } else if (setup.step === 3) {
       var ok = true;
       el.querySelectorAll('.edit-row').forEach(function (row) {
         var t = setup.tiers[+row.dataset.i];
         t.name = row.querySelector('[data-f="name"]').value.trim() || t.name;
-        var v = num(row.querySelector('[data-f="target"]').value);
-        if (v === null || isNaN(v) || v <= 0 || v > 10) ok = false; else t.target = v;
+        var txt = row.querySelector('[data-f="target"]').value;
+        var v = SY().isMx ? num(txt) : ptsFromText(txt);
+        if (v === null || isNaN(v) || v <= 0 || v > SY().maxPoints + 1e-9) ok = false; else t.target = v;
       });
-      if (!ok) { err.textContent = 'Targets go from 0 to 10.'; return false; }
+      if (!ok) { err.textContent = targetsErr(); return false; }
     }
     return true;
   }
+  // A system picked in setup: the passing grade and goals start at that system's usual ones.
+  function setupSystem(g) {
+    setup.grading = g;
+    var key = JSON.stringify(g);
+    if (key === setup.basis) return;
+    setup.basis = key;
+    setup.passing = usualPass(g);
+    var dt = defaultTargets(g);
+    setup.tiers.forEach(function (t) { if (isNum(dt[t.id])) t.target = dt[t.id]; });
+    G.setSystem(g);
+  }
   function finishSetup() {
+    data.grading = setup.grading;
+    if (data.grading.preset === 'mx') data.courses.forEach(function (c) { delete c.credits; });
+    useGrading();
     data.settings.totalCourses = setup.total || null;
     data.settings.passingGrade = setup.passing;
     data.settings.tiers = setup.tiers.slice().sort(function (a, b) { return a.target - b.target; });
@@ -3773,8 +4278,13 @@
     'edit-adjustments': function () { var c = currentCourse(); if (c) adjustmentsSheet(c); },
     'edit-posted': function () {
       var c = currentCourse(); if (!c) return;
-      numberSheet({ title: 'Official final grade', text: 'Once the school posts the grade, enter it here (as posted, e.g. 9 or 9.47). It replaces the calculation and marks the course finished.', value: c.posted, min: 0, max: 10, allowEmpty: true, clearLabel: 'Remove',
-        onSave: function (v) { c.posted = v; if (v !== null) c.done = true; commit(v !== null ? 'Official grade · ' + G.fmtNum(v, 4) : 'Official grade removed'); } });
+      numberSheet({ title: 'Official final grade', text: 'Once the school posts the grade, enter it here (as posted, e.g. ' + postedExamples() + '). It replaces the calculation and marks the course finished.', value: c.posted, min: 0, max: 10, kind: 'grade', allowEmpty: true, clearLabel: 'Remove',
+        onSave: function (v) { c.posted = v; if (v !== null) c.done = true; commit(v !== null ? 'Official grade · ' + postedTxt(c) : 'Official grade removed'); } });
+    },
+    'edit-credits': function () {
+      var c = currentCourse(); if (!c) return;
+      numberSheet({ title: 'Credits', text: 'How many credits this course is worth. Your GPA weighs each course by its credits.', value: c.credits, min: 0.5, max: 99, allowEmpty: true, clearLabel: 'Use ' + G.fmtNum(SY().defCredits, 2), placeholder: G.fmtNum(SY().defCredits, 2),
+        onSave: function (v) { if (v === null) delete c.credits; else c.credits = v; commit(c.name + ' · ' + plural(G.courseWeight(c), 'credit')); } });
     },
     'delete-course': function () {
       var c = currentCourse(); if (!c) return;
@@ -3784,16 +4294,18 @@
       });
     },
     'edit-tiers': tiersSheet,
+    'set-grading': gradingSheet,
     'set-total': function () {
-      numberSheet({ title: 'Total courses in degree', text: 'Optional. With it, Ace Compass plans your whole degree: the average you need on every remaining course, and how many 9s you can afford. Summer courses don’t change the total; they just come out of later terms.', value: data.settings.totalCourses, min: 1, max: 200, integer: true, allowEmpty: true, placeholder: 'Not set',
+      numberSheet({ title: 'Total courses in degree', text: SY().isMx ? 'Optional. With it, Ace Compass plans your whole degree: the average you need on every remaining course, and how many 9s you can afford. Summer courses don’t change the total; they just come out of later terms.'
+        : 'Optional. With it, Ace Compass plans your whole degree: the ' + avgWord() + ' you need on every remaining course. Summer courses don’t change the total; they just come out of later terms.', value: data.settings.totalCourses, min: 1, max: 200, integer: true, allowEmpty: true, placeholder: 'Not set',
         onSave: function (v) { data.settings.totalCourses = v; commit(); } });
     },
     'set-passing': function () {
-      numberSheet({ title: 'Passing grade', text: 'Courses expected to finish below this are flagged at risk.', value: data.settings.passingGrade, min: 0, max: 10,
+      numberSheet({ title: 'Passing grade', text: 'Courses expected to finish below this are flagged at risk.', value: data.settings.passingGrade, min: 0, max: 10, kind: 'grade',
         onSave: function (v) { data.settings.passingGrade = v; commit(); } });
     },
     'set-assumed': function () {
-      numberSheet({ title: 'Future courses assumed at', text: 'Courses you haven’t added yet count at this grade in the projected average. Leave it empty to use your Goal.', value: data.settings.futureAssumed, min: 0, max: 10, allowEmpty: true, clearLabel: 'Use Goal', placeholder: G.fmtNum(G.defaultAssumed({ tiers: data.settings.tiers })),
+      numberSheet({ title: 'Future courses assumed at', text: SY().gpa ? 'Courses you haven’t added yet count at this GPA in the projected GPA. Leave it empty to use your Goal.' : 'Courses you haven’t added yet count at this grade in the projected average. Leave it empty to use your Goal.', value: data.settings.futureAssumed, min: 0, max: 10, kind: 'points', allowEmpty: true, clearLabel: 'Use Goal', placeholder: ptsTxt(G.defaultAssumed({ tiers: data.settings.tiers })),
         onSave: function (v) { data.settings.futureAssumed = v; commit(); } });
     },
     'open-backup': backupSheet,
@@ -3809,12 +4321,21 @@
     },
     'setup-next': function () {
       if (!setupCollect()) return;
-      if (setup.step >= 3) { finishSetup(); return; }
+      if (setup.step >= 4) { finishSetup(); return; }
       setup.step++; renderSetup();
     },
     'setup-back': function () { setup.step = Math.max(0, setup.step - 1); renderSetup(); },
     'setup-restore': function () { backupSheet(); },
     'setup-rule': function (el) { setup.threshold = +el.dataset.val; renderSetup(); },
+    'setup-sys': function (el) {
+      readCustom($('setup'), setup.draft);
+      setup.draft.preset = el.dataset.val;
+      var r = draftGrading(setup.draft);
+      if (r.grading) setupSystem(r.grading);
+      var y = $('setup').scrollTop;
+      renderSetup();
+      if (el.dataset.val === 'custom') $('setup').scrollTop = y;
+    },
     'setup-lang': function (el) {
       var l = el.dataset.val === 'es' ? 'es' : 'en';
       S.setPref('lang', l);
@@ -3887,7 +4408,7 @@
     if (e.target.id !== 'wiFuture' || !ui.whatIf) return;
     ui.whatIf.future = +e.target.value;
     var lab = $('wiFutureVal');
-    if (lab) lab.textContent = G.fmtNum(ui.whatIf.future, 1);
+    if (lab) lab.textContent = wiFutureText(ui.whatIf.future);
     refreshWhatIf();
   });
 
