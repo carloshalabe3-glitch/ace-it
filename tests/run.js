@@ -677,6 +677,25 @@ test('systems reset: Mexico again after other systems', function () {
   eq(G.fmtFinal(9), '9'); eq(G.parseScore('92'), null); eq(G.system().isMx, true);
 });
 
+console.log('Goals when the system changes');
+test('every pair of preset systems is a different system', function () {
+  G.PRESET_IDS.forEach(function (a) {
+    G.PRESET_IDS.forEach(function (b) { eq(G.sameSystem(G.presetGrading(a), G.presetGrading(b)), a === b, a + ' ' + b); });
+  });
+});
+test('rounding, decimals and letter cutoffs keep the system; a new scale or top GPA changes it', function () {
+  var us = G.presetGrading('us');
+  function custom(extra) { var g = JSON.parse(JSON.stringify(us)); g.preset = 'custom'; for (var k in extra) g[k] = extra[k]; return g; }
+  var cut = custom(); cut.letters[0].min = 95;
+  eq(G.sameSystem(us, cut), true, 'cutoffs');
+  eq(G.sameSystem(us, custom({ step: 0.5, dec: 2, credits: false })), true, 'rounding');
+  eq(G.sameSystem(us, custom({ best: 120 })), false, 'scale');
+  eq(G.sameSystem(us, custom({ gpa: false })), false, 'no GPA');
+  var top = custom(); top.letters[0].gpa = 5;
+  eq(G.sameSystem(us, top), false, 'top GPA');
+  eq(G.sameSystem(null, { preset: 'custom', worst: 0, best: 10, step: 0.5 }), true, 'Mexico with half steps');
+});
+
 var privateTests = path.join(__dirname, '..', '..', 'ace-it-private', 'seed.test.js');
 if (fs.existsSync(privateTests)) {
   console.log('Your data (private, outside the repo)');

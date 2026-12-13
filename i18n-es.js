@@ -90,9 +90,8 @@
     'Term average so far': 'Promedio del periodo hasta ahora',
     'Add each course in this term. You can enter what you know now and fill in grades as they come.':
       'Agrega cada materia de este periodo. Captura lo que sepas ahora y completa las calificaciones conforme lleguen.',
-    'Progress': 'Avance', 'Your average over time': 'Tu promedio en el tiempo', 'after each term': 'después de cada periodo',
+    'Progress': 'Avance', 'Your average over time': 'Tu promedio en el tiempo',
     'Hollow dot and dashed line: includes courses still in progress.': 'Punto hueco y línea punteada: incluye materias en curso.',
-    'Gray lines are your goals. Tap a dot for details.': 'Las líneas grises son tus metas. Toca un punto para ver detalles.',
     'Your final grades': 'Tus calificaciones finales', 'Tap a column to see which courses.': 'Toca una columna para ver qué materias.',
     'Cumulative average after each term': 'Promedio acumulado después de cada periodo',
     'How many finished courses got each final grade': 'Cuántas materias terminadas sacaron cada calificación final',
@@ -380,7 +379,6 @@
   P(/^What if · ([\d.–-]+)$/, '¿Y si…? · $1');
   P(/^(.+) final grade$/, function (m, a) { return 'Calificación final de ' + a; });
   P(/^Now (.+)$/, function (m, a) { return 'Ahora ' + I.tr(a); });
-  P(/^After (.+): ([\d.]+)( \(projected\))?( · term average ([\d.]+))?$/, function (m, t, v, p, x, ta) { return 'Después de ' + I.tr(t) + ': ' + v + (p ? ' (proyectado)' : '') + (ta ? ' · promedio del periodo ' + ta : ''); });
   P(/^(\d+|6 or less): (.+)$/, function (m, a, names) { return I.tr(a) + ': ' + names; });
   P(/^Last backup: today$/, 'Último respaldo: hoy');
   P(/^Last backup: yesterday$/, 'Último respaldo: ayer');
@@ -400,9 +398,6 @@
   I.add({
     'Courses': 'Materias', 'Status': 'Estado', 'rounds to': 'se redondea a', 'to': 'a',
     'short by': 'faltan', 'short by 1 point': 'falta 1 punto', 'point': 'punto', 'points': 'puntos',
-    'Hollow dot and dashed line: includes courses still in progress. Gray lines are your goals. Tap a dot for details.':
-      'Punto hueco y línea punteada: incluye materias en curso. Las líneas grises son tus metas. Toca un punto para ver detalles.',
-    'Gray lines are your goals. Tap a dot for details.': 'Las líneas grises son tus metas. Toca un punto para ver detalles.',
     'keeps your grades on this iPhone only. No account, no cloud.': 'guarda tus calificaciones solo en este iPhone. Sin cuenta, sin nube.',
     'all 9s ok': 'puros 9 bien', 'then needs': 'luego necesita',
     'Exams 60 / Homework 40': 'Exámenes 60 / Tareas 40'
@@ -562,8 +557,14 @@
     'France, Peru and more. 20 is the best grade.': 'Francia, Perú y más. 20 es la mejor calificación.',
     '1 is the best grade, 4 passes.': '1 es la mejor calificación; con 4 se aprueba.',
     'Your own lowest and highest grade, rounding and letters.': 'Tu propia calificación más baja y más alta, redondeo y letras.',
-    'Your grades stay the same and show in the new system: a 9 out of 10 becomes 90%. Goals move to match.':
-      'Tus calificaciones no cambian y se muestran en el nuevo sistema: un 9 sobre 10 se vuelve 90%. Las metas se ajustan.',
+    'Your grades stay the same and show in the new system: a 9 out of 10 becomes 90%.':
+      'Tus calificaciones no cambian y se muestran en el nuevo sistema: un 9 sobre 10 se vuelve 90%.',
+    'Your goals will reset': 'Tus metas se reiniciarán',
+    'this term': 'este periodo',
+    'projected': 'proyectado',
+    'Gray lines: your goals. Slide along the graph.': 'Líneas grises: tus metas. Desliza sobre la gráfica.',
+    'Dashed: still in progress. Gray lines: your goals. Slide along the graph.':
+      'Punteada: aún en curso. Líneas grises: tus metas. Desliza sobre la gráfica.',
     'Another iPhone or iPad on version 1.0.1 pauses iCloud sync until it updates.':
       'Otro iPhone o iPad con la versión 1.0.1 pausa la sincronización con iCloud hasta que se actualice.',
     'Lowest grade': 'Peor calificación', 'Best grade': 'Mejor calificación',
@@ -663,7 +664,6 @@
     }],
     [R('Official grade · {G}'), 'Calificación oficial · $1'],
     [/^Posted: (.+) \(overrides the calculation\)$/, 'Publicada: $1 (reemplaza el cálculo)'],
-    [R('After (.+): ([\\d.]+)( \\(projected\\))? · term GPA ([\\d.]+)'), function (m, t, v, p, ta) { return 'Después de ' + I.tr(t) + ': ' + v + (p ? ' (proyectado)' : '') + ' · GPA del periodo ' + ta; }],
     [R('They count at {G} in projections until you add them\\.'), 'Cuentan en $1 en las proyecciones hasta que las agregues.'],
     [/^For terms you haven’t started: how many courses you expect\. They count at (\S+) in projections until you add them\.$/,
       'Para periodos que no has empezado: cuántas materias esperas. Cuentan en $1 en las proyecciones hasta que las agregues.'],

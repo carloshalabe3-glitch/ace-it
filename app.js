@@ -387,46 +387,38 @@
     var n = G.normGrading(g);
     return n.preset === 'custom' ? 'Custom ' + G.fmtNum(n.worst, 2) + '–' + G.fmtNum(n.best, 2) : GRADING_NAMES[n.preset];
   }
-  // A goal (average units) in another system: the grade it stands for keeps its place.
-  // With a GPA, points between two letters map to grades between their cutoffs (3.5 sits halfway
-  // between B+ and A−), so goals stay apart.
-  function convertPts(p, fromG, toG) {
-    if (!isNum(p)) return p;
-    var grade = withSystem(fromG, function () {
-      var L = G.system().gpa ? G.system().letters : null;   // best first
-      if (!L) return p;
-      if (p >= L[0].gpa) return L[0].at;
-      for (var i = 1; i < L.length; i++) {
-        var hi = L[i - 1], lo = L[i];
-        if (p >= lo.gpa - 1e-9) return hi.gpa - lo.gpa < 1e-9 ? lo.at : lo.at + (p - lo.gpa) / (hi.gpa - lo.gpa) * (hi.at - lo.at);
-      }
-      return L[L.length - 1].at;
-    });
-    return withSystem(toG, function () {
-      var L = G.system().gpa ? G.system().letters : null;
-      if (!L) return Math.round(grade * 1e6) / 1e6;
-      if (grade >= L[0].at - 1e-9) return L[0].gpa;
-      for (var i = 1; i < L.length; i++) {
-        var hi = L[i - 1], lo = L[i];
-        if (grade >= lo.at - 1e-9) return Math.round((lo.gpa + (grade - lo.at) / (hi.at - lo.at) * (hi.gpa - lo.gpa)) * 100) / 100;
-      }
-      return L[L.length - 1].gpa;
-    });
-  }
   // Moves everything to another system. Grades are saved the same in every system, so they
-  // just show in the new one (a 9 out of 10 is 90%); goals keep the grade they stood for.
+  // just show in the new one (a 9 out of 10 is 90%). Goals start fresh at the new system's
+  // usual ones: carried over, two of them could land on the same number. Changing only the
+  // passing grade, the rounding or the letter cutoffs leaves them alone.
   function switchGrading(g, passing, threshold) {
-    var from = G.normGrading(data.grading), to = G.normGrading(g);
-    var tiers = data.settings.tiers;
-    tiers.forEach(function (t) { t.target = convertPts(t.target, from, to); });
-    tiers.sort(function (a, b) { return a.target - b.target; });
-    if (isNum(data.settings.futureAssumed)) data.settings.futureAssumed = convertPts(data.settings.futureAssumed, from, to);
+    var to = G.normGrading(g);
+    if (!G.sameSystem(data.grading, to)) {
+      data.settings.tiers = freshTiers(to);
+      data.settings.futureAssumed = null;   // back to the Goal
+    }
     data.grading = to;
     // Mexico has no credits; dropping them keeps the data readable by version 1.0.1.
     if (to.preset === 'mx') data.courses.forEach(function (c) { delete c.credits; });
     if (isNum(passing)) data.settings.passingGrade = passing;
     if (threshold === 0 || threshold === 5 || threshold === 6) data.settings.defaultThreshold = threshold;
     useGrading();
+  }
+  // A system's usual goals, named in the app's language.
+  function freshTiers(g) {
+    var dt = defaultTargets(g);
+    return S.defaultTiers().map(function (t) {
+      return { id: t.id, name: I.getLang() === 'es' && SPANISH_TIER_NAMES[t.name] || t.name, target: dt[t.id] };
+    });
+  }
+  // Whether the goals are the person's own: anything other than the system's usual ones.
+  function goalsAreCustom() {
+    var usual = freshTiers(data.grading), mine = data.settings.tiers;
+    return mine.length !== usual.length || mine.some(function (t) {
+      var u = usual.filter(function (x) { return x.id === t.id; })[0];
+      var en = u && S.defaultTiers().filter(function (x) { return x.id === t.id; })[0].name;
+      return !u || Math.abs(u.target - t.target) > 1e-9 || (t.name !== en && t.name !== SPANISH_TIER_NAMES[en]);
+    });
   }
   // Letters typed one per line, "A 93 4.0" (points optional): [{l, min, gpa}] or an error.
   function parseLetters(text, lo, hi) {
@@ -495,10 +487,11 @@
   // Default goals in a system's average units, by goal id.
   function defaultTargets(g) {
     return withSystem(g, function () {
-      var out = {};
-      S.defaultTiers().forEach(function (t, i) {
-        out[t.id] = SY().gpa ? Math.round(SY().maxPoints * [0.75, 0.875, 0.925, 0.975][i] * 10) / 10 : t.target;
-      });
+      var out = {}, dp = 1, gpa = SY().gpa, max = SY().maxPoints;
+      var at = function (k) { return +(max * k).toFixed(dp); }, part = [0.75, 0.875, 0.925, 0.975];
+      // One decimal (3.5), or more on a tiny GPA scale so no two goals share a number.
+      while (gpa && dp < 4 && part.some(function (k, i) { return i && at(k) === at(part[i - 1]); })) dp++;
+      S.defaultTiers().forEach(function (t, i) { out[t.id] = gpa ? at(part[i]) : t.target; });
       return out;
     });
   }
@@ -556,7 +549,7 @@
     var cur = G.normGrading(data.grading), d = gradingDraft(cur);
     var passing = data.settings.passingGrade, threshold = data.settings.defaultThreshold, passTouched = false;
     var native = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
-    openSheet('<h2>Grading system</h2><p class="sheet-text">Your grades stay the same and show in the new system: a 9 out of 10 becomes 90%. Goals move to match.</p>' +
+    openSheet('<h2>Grading system</h2><p class="sheet-text">Your grades stay the same and show in the new system: a 9 out of 10 becomes 90%.</p>' +
       '<div id="gsChoices"></div>' +
       '<div class="field"><label for="gsPass">Passing grade</label><input type="text" id="gsPass" autocorrect="off" autocapitalize="characters" spellcheck="false"><p class="field-hint">Courses heading below it get flagged.</p></div>' +
       '<div class="field"><span class="field-label">Default rounding</span><div id="gsRule"></div></div>' +
@@ -571,6 +564,7 @@
         // Letters half typed: still show the numbers for the scale itself.
         if (r.error && d.preset === 'custom') r = draftGrading(Object.assign({}, d, { letters: '' }));
         if (r.grading) sys = r.grading;
+        goalsNote();
         withSystem(sys, function () {
           var inp = q(bd, '#gsPass');
           if (!passTouched) inp.value = SY().isMx ? G.fmtNum(passing) : sc(passing, 4);
@@ -579,6 +573,14 @@
         });
       }
       function drawChoices() { q(bd, '#gsChoices').innerHTML = gradingChoicesHTML(d, 'gs-pick'); }
+      // Goals of their own, about to go back to the usual ones: said right under the system picked.
+      var mine = goalsAreCustom();
+      function goalsNote() {
+        var old = q(bd, '.gs-note'), on = mine && !G.sameSystem(cur, sys);
+        if (!on) { if (old) old.remove(); return; }
+        if (old) return;
+        q(bd, '#gsChoices .choice.is-on').insertAdjacentHTML('afterend', '<p class="gs-note" role="status">' + icon('target') + '<span>Your goals will reset</span></p>');
+      }
       bd._acts['gs-pick'] = function (el) {
         readCustom(bd, d);
         if (d.preset === el.dataset.val) return;
@@ -809,6 +811,7 @@
     $('tabbar').classList.toggle('is-hidden', pushed);
     appEl.classList.toggle('no-tabbar', pushed);
     $('toast').classList.toggle('no-tabbar', pushed);
+    $('undo').classList.toggle('no-tabbar', pushed);
     $('impact').classList.toggle('no-tabbar', pushed);
   }
 
@@ -1742,9 +1745,16 @@
         sum += G.points(f) * w; n += w;
       });
       var tavg = G.termAverage(data, t.id);
-      pts.push({ label: shortTermLabel(t), full: termLabel(t), value: sum / n, projected: projected, termAvg: tavg.average, count: n });
+      pts.push({ id: t.id, label: shortTermLabel(t), full: termLabel(t), value: sum / n, projected: projected, termAvg: tavg.average, count: n });
     });
     return pts;
+  }
+
+  // The graph's points as last drawn, and the term picked on it (the latest one until you pick).
+  var avgPts = [];
+  function avgPick() {
+    for (var i = 0; i < avgPts.length; i++) if (avgPts[i].id === ui.avgTerm) return i;
+    return avgPts.length - 1;
   }
 
   function lineChartHTML(pts) {
@@ -1756,7 +1766,10 @@
     var hi = P === 10 ? Math.min(10.05, Math.max.apply(null, vals) + 0.12) : Math.min(P * 1.005, Math.max.apply(null, vals) + P * 0.012);
     var y = function (v) { return T + (hi - v) / (hi - lo) * (H - T - B); };
     var x = function (i) { return pts.length === 1 ? L + (W - L - R) / 2 : L + 12 + i * (W - L - R - 24) / (pts.length - 1); };
-    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (SY().gpa ? 'Cumulative GPA after each term' : 'Cumulative average after each term') + '">';
+    avgPts = pts;
+    var pick = avgPick(), on = function (i) { return i === pick ? ' is-on' : ''; };
+    var title = SY().gpa ? 'Cumulative GPA after each term' : 'Cumulative average after each term';
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">';
     // Goal lines: recessive hairlines, labeled at the right.
     var lastLabelY = -99;
     tiers.slice().sort(function (a, b) { return b.target - a.target; }).forEach(function (t) {
@@ -1767,22 +1780,106 @@
       var name = t.name.split(' ')[0].slice(0, 9);
       svg += '<text class="c-goal-label" x="' + (W - R + 9) + '" y="' + ly + '">' + esc(ptsTxt(t.target)) + ' ' + esc(name) + '</text>';
     });
+    // The picked term: a thin line from its point down to its name, and a soft halo.
+    pts.forEach(function (p, i) {
+      svg += '<line class="c-guide' + on(i) + '" data-i="' + i + '" x1="' + x(i) + '" x2="' + x(i) + '" y1="' + y(p.value) + '" y2="' + (H - 22) + '" vector-effect="non-scaling-stroke"/>';
+    });
+    pts.forEach(function (p, i) { svg += '<circle class="c-halo' + on(i) + '" data-i="' + i + '" cx="' + x(i) + '" cy="' + y(p.value) + '" r="16"/>'; });
     // The line: solid between finished terms, dashed into projected ones.
     for (var i = 1; i < pts.length; i++) {
       svg += '<line class="c-line' + (pts[i].projected ? ' is-proj' : '') + '" x1="' + x(i - 1) + '" y1="' + y(pts[i - 1].value) + '" x2="' + x(i) + '" y2="' + y(pts[i].value) + '" vector-effect="non-scaling-stroke"/>';
     }
     pts.forEach(function (p, i) {
-      var tip = 'After ' + p.full + ': ' + G.fmtAvg(p.value) + (p.projected ? ' (projected)' : '') + (isNum(p.termAvg) ? (SY().gpa ? ' · term GPA ' : ' · term average ') + G.fmtAvg(p.termAvg) : '');
-      svg += '<text class="c-axis-label" x="' + x(i) + '" y="' + (H - 8) + '" text-anchor="middle">' + esc(p.label) + '</text>';
-      svg += '<circle class="c-dot' + (p.projected ? ' is-proj' : '') + '" cx="' + x(i) + '" cy="' + y(p.value) + '" r="5" vector-effect="non-scaling-stroke"/>';
-      svg += '<circle class="c-hit" cx="' + x(i) + '" cy="' + y(p.value) + '" r="18" data-tip="' + esc(tip) + '"/>';
+      p.x = x(i) / W;
+      svg += '<text class="c-axis-label' + on(i) + '" data-i="' + i + '" x="' + x(i) + '" y="' + (H - 8) + '" text-anchor="middle">' + esc(p.label) + '</text>';
+      svg += '<circle class="c-dot' + (p.projected ? ' is-proj' : '') + on(i) + '" data-i="' + i + '" cx="' + x(i) + '" cy="' + y(p.value) + '" r="5" vector-effect="non-scaling-stroke"/>';
     });
-    var last = pts[pts.length - 1];
-    svg += '<text class="c-val" x="' + x(pts.length - 1) + '" y="' + (y(last.value) - 11) + '" text-anchor="middle">' + G.fmtAvg(last.value) + '</text>';
     svg += '</svg>';
-    var table = '<div class="sr-only"><table><caption>' + (SY().gpa ? 'Cumulative GPA after each term' : 'Cumulative average after each term') + '</caption><tr><th>Term</th><th>Cumulative</th><th>' + (SY().gpa ? 'Term GPA' : 'Term average') + '</th></tr>' +
+    var table = '<div class="sr-only"><table><caption>' + title + '</caption><tr><th>Term</th><th>Cumulative</th><th>' + (SY().gpa ? 'Term GPA' : 'Term average') + '</th></tr>' +
       pts.map(function (p) { return '<tr><td>' + esc(p.full) + '</td><td>' + G.fmtAvg(p.value) + (p.projected ? ' (projected)' : '') + '</td><td>' + (isNum(p.termAvg) ? G.fmtAvg(p.termAvg) : '–') + '</td></tr>'; }).join('') + '</table></div>';
-    return '<div class="chart">' + svg + table + '</div>';
+    var p = pts[pick];
+    return '<div class="avg-head" aria-hidden="true">' +
+        '<div class="avg-now"><b class="num" data-v="' + p.value + '">' + G.fmtAvg(p.value) + '</b><small><span class="avg-term">' + esc(p.full) + '</span><span class="avg-proj' + (p.projected ? '' : ' hidden') + '">projected</span></small></div>' +
+        '<div class="avg-own' + (isNum(p.termAvg) ? '' : ' is-none') + '"><b class="num" data-v="' + p.termAvg + '">' + G.fmtAvg(p.termAvg) + '</b><small>this term</small></div></div>' +
+      '<div class="chart avg-chart" tabindex="0" role="slider" aria-label="' + title + '" aria-valuemin="1" aria-valuemax="' + pts.length + '" aria-valuenow="' + (pick + 1) + '" aria-valuetext="' + esc(avgSaid(p)) + '">' + svg + '</div>' + table;
+  }
+  // What VoiceOver says for a point.
+  function avgSaid(p) {
+    return I.tr(p.full) + ', ' + G.fmtAvg(p.value) + (p.projected ? ' ' + I.tr('projected') : '') + (isNum(p.termAvg) ? ', ' + G.fmtAvg(p.termAvg) + ' ' + I.tr('this term') : '');
+  }
+
+  // Picks a term on the graph: its point grows, and the numbers above run to its values.
+  function pickAvg(chart, i) {
+    var p = avgPts[i], card = chart.closest('.card');
+    if (!p || i === avgPick()) return false;
+    ui.avgTerm = p.id;
+    chart.querySelectorAll('[data-i]').forEach(function (n) { n.classList.toggle('is-on', +n.dataset.i === i); });
+    chart.setAttribute('aria-valuenow', i + 1);
+    chart.setAttribute('aria-valuetext', avgSaid(p));
+    card.querySelector('.avg-term').textContent = p.full;
+    card.querySelector('.avg-proj').classList.toggle('hidden', !p.projected);
+    runTo(card.querySelector('.avg-now b'), p.value);
+    var own = card.querySelector('.avg-own');
+    own.classList.toggle('is-none', !isNum(p.termAvg));
+    if (isNum(p.termAvg)) runTo(own.querySelector('b'), p.termAvg);
+    document.dispatchEvent(new CustomEvent('aceit:tick'));   // a light tap on iPhone
+    return true;
+  }
+  // Runs a number to a new value from whatever it shows right now, so a quick slide
+  // across several terms is one smooth movement.
+  function runTo(el, to) {
+    cancelAnimationFrame(el._run);
+    var from = isNum(el._v) ? el._v : parseFloat(el.dataset.v);
+    if (reducedMotion() || !isNum(from)) { el._v = to; el.textContent = G.fmtAvg(to); return; }
+    var t0 = 0;
+    function frame(now) {
+      if (!el.isConnected) return;
+      if (!t0) t0 = now;
+      var k = Math.min(1, (now - t0) / 260);
+      el._v = k < 1 ? from + (to - from) * (1 - Math.pow(1 - k, 3)) : to;
+      el.textContent = G.fmtAvg(el._v);
+      if (k < 1) el._run = requestAnimationFrame(frame);
+    }
+    el._run = requestAnimationFrame(frame);
+  }
+  // Tap anywhere on the graph, or slide a finger along it. Moving up or down still scrolls
+  // the page (touch-action in style.css leaves that to the phone).
+  function wireAvgChart() {
+    var down = null;
+    function at(x) {
+      var r = down.el.querySelector('svg').getBoundingClientRect(), f = (x - r.left) / r.width, best = 0;
+      avgPts.forEach(function (p, i) { if (Math.abs(p.x - f) < Math.abs(avgPts[best].x - f)) best = i; });
+      pickAvg(down.el, best);
+    }
+    document.addEventListener('pointerdown', function (e) {
+      var el = e.target.closest && e.target.closest('.avg-chart');
+      if (!el || down || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      down = { el: el, id: e.pointerId, x: e.clientX, y: e.clientY, sliding: false };
+    });
+    document.addEventListener('pointermove', function (e) {
+      if (!down || e.pointerId !== down.id) return;
+      if (!document.contains(down.el)) { down = null; return; }
+      var dx = Math.abs(e.clientX - down.x), dy = Math.abs(e.clientY - down.y);
+      if (!down.sliding && dx > 6 && dx > dy) {
+        down.sliding = true;
+        try { down.el.setPointerCapture(e.pointerId); } catch (err) { /* old browsers */ }
+      }
+      if (down.sliding) at(e.clientX);
+    });
+    document.addEventListener('pointerup', function (e) {
+      if (!down || e.pointerId !== down.id) return;
+      if (document.contains(down.el) && (down.sliding || (Math.abs(e.clientX - down.x) < 10 && Math.abs(e.clientY - down.y) < 10))) at(e.clientX);
+      down = null;
+    });
+    document.addEventListener('pointercancel', function (e) { if (down && e.pointerId === down.id) down = null; });
+    document.addEventListener('keydown', function (e) {
+      var el = e.target.closest && e.target.closest('.avg-chart');
+      if (!el) return;
+      var i = avgPick(), to = { ArrowRight: i + 1, ArrowUp: i + 1, ArrowLeft: i - 1, ArrowDown: i - 1, Home: 0, End: avgPts.length - 1 }[e.key];
+      if (to == null) return;
+      e.preventDefault();
+      pickAvg(el, Math.max(0, Math.min(avgPts.length - 1, to)));
+    });
   }
 
   function gradeColumnsHTML() {
@@ -1940,8 +2037,8 @@
     if (!pts.length) return '';
     var anyProj = pts.some(function (p) { return p.projected; });
     var h = '<div class="section-label">Progress</div>';
-    h += '<section class="card" style="margin-top:0"><div class="card-head"><h3>' + (SY().gpa ? 'Your GPA over time' : 'Your average over time') + '</h3><span class="card-note">after each term</span></div>' +
-      lineChartHTML(pts) + tipHTML('chart-line', (anyProj ? 'Hollow dot and dashed line: includes courses still in progress. ' : '') + 'Gray lines are your goals. Tap a dot for details.', 'terms') + '</section>';
+    h += '<section class="card" style="margin-top:0"><div class="card-head"><h3>' + (SY().gpa ? 'Your GPA over time' : 'Your average over time') + '</h3></div>' +
+      lineChartHTML(pts) + tipHTML('chart-line', (anyProj ? 'Dashed: still in progress. ' : '') + 'Gray lines: your goals. Slide along the graph.', 'terms') + '</section>';
     h += gradeColumnsHTML();
     return h;
   }
@@ -2250,7 +2347,7 @@
         c.absences = null;
         closeSheet(bd);
         commit();
-        showToast('Absences removed', { action: 'Undo', onAction: function () { c.absences = was; commit(); } });
+        showUndo('Absences removed', function () { c.absences = was; commit(); });
       };
     });
   }
@@ -2838,6 +2935,7 @@
   }
   function openSheet(html, setup) {
     hideImpact();
+    hideUndo();
     var bd = document.createElement('div');
     bd.className = 'sheet-backdrop';
     bd.innerHTML = '<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-handle"></div>' + html + '</div>';
@@ -2886,6 +2984,23 @@
   function q(bd, sel) { return bd.querySelector(sel); }
   function val(bd, sel) { var n = q(bd, sel); return n ? n.value : ''; }
   function setErr(bd, msg) { var n = q(bd, '.field-error[data-main]'); if (n) n.textContent = msg || ''; }
+
+  // Redraws a list of rows without closing the keyboard: the box being typed in is focused
+  // again in the same instant, or the first box of the new row at `add`. `gone` is the row
+  // that was removed; typing in that one ends.
+  function redrawRows(bd, draw, o) {
+    var a = document.activeElement, typing = a && bd.contains(a) && a.matches('input, textarea');
+    var row = typing && a.dataset.f && a.closest('[data-i]');
+    var box = row && row.parentNode, i = row ? +row.dataset.i : -1, f = a && a.dataset.f, from = typing ? a.selectionStart : null, to = typing ? a.selectionEnd : null;
+    draw();
+    if (!typing) return;
+    var next = null;
+    if (o.add != null) next = bd.querySelector(o.rows + ' [data-i="' + o.add + '"] [data-f]');
+    else if (box && box.matches(o.rows) && i !== o.gone) next = box.querySelector('[data-i="' + (i > o.gone ? i - 1 : i) + '"] [data-f="' + f + '"]');
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    if (o.add == null && from != null) try { next.setSelectionRange(from, to); } catch (e) { /* not a text box */ }
+  }
 
   // "More options" row that reveals the rarely-changed fields of a form.
   function moreToggleHTML(act, noteId, open) {
@@ -3309,7 +3424,7 @@
       bd._acts['remove-row'] = function (el) {
         var i = +el.dataset.i;
         var r = rows[i];
-        function drop() { rows.splice(i, 1); draw(); }
+        function drop() { rows.splice(i, 1); redrawRows(bd, draw, { rows: '#catRows', gone: i }); }
         if (r.items) confirmSheet('Remove ' + (r.name || 'this category') + '?', 'Its ' + plural(r.items, 'item') + ' will be deleted when you save.', 'Remove', drop);
         else drop();
       };
@@ -3364,7 +3479,7 @@
         c.note = null;
         closeSheet(bd);
         commit();
-        showToast('Note deleted', { action: 'Undo', onAction: function () { c.note = was; commit(); } });
+        showUndo('Note deleted', function () { c.note = was; commit(); });
       };
     });
   }
@@ -3452,9 +3567,9 @@
       };
       bd._acts['alt-remove'] = function (el) {
         if (cats.length < 2) return;
-        var gone = cats.splice(+el.dataset.i, 1)[0];
+        var i = +el.dataset.i, gone = cats.splice(i, 1)[0];
         Object.keys(place).forEach(function (k) { if (place[k] === gone.id) delete place[k]; });
-        drawRows(); drawItems();
+        redrawRows(bd, function () { drawRows(); drawItems(); }, { rows: '#altRows', gone: i });
       };
       function newFormClose() {
         q(bd, '#altNew').classList.add('hidden');
@@ -3489,7 +3604,7 @@
         c.altGrading = null;
         closeSheet(bd);
         commit();
-        showToast('Other grading removed', { action: 'Undo', onAction: function () { c.altGrading = was; commit(); } });
+        showUndo('Other grading removed', function () { c.altGrading = was; commit(); });
       };
       bd._acts.save = function () {
         for (var i = 0; i < cats.length; i++) {
@@ -3591,7 +3706,7 @@
         list.splice(at, 1);
         closeSheet(bd);
         commit();
-        showToast('Reminder deleted', { action: 'Undo', onAction: function () { reminders().splice(at, 0, rem); commit(); } });
+        showUndo('Reminder deleted', function () { reminders().splice(at, 0, rem); commit(); });
       };
     });
   }
@@ -3617,8 +3732,8 @@
       else { var v = num(e.target.value.replace(/^\+/, '')); a.points = v === null || isNaN(v) ? null : SY().isMx ? v : G.deltaFromScale(v); }
     });
     bd._sws['adj-confirm'] = function (on, input) { list[+input.dataset.i].confirmed = on; };
-    bd._acts['add-adj'] = function () { list.push({ id: S.uid('a'), label: '', points: adjDefault(), confirmed: false }); draw(); };
-    bd._acts['remove-adj'] = function (el) { list.splice(+el.dataset.i, 1); draw(); };
+    bd._acts['add-adj'] = function () { list.push({ id: S.uid('a'), label: '', points: adjDefault(), confirmed: false }); redrawRows(bd, draw, { rows: '#adjRows', add: list.length - 1 }); };
+    bd._acts['remove-adj'] = function (el) { var i = +el.dataset.i; list.splice(i, 1); redrawRows(bd, draw, { rows: '#adjRows', gone: i }); };
     draw();
   }
   // A new bonus starts at 1 point of the system's own scale (0.3 on a short one like Germany's).
@@ -3878,25 +3993,37 @@
       '<div id="tierRows" class="edit-rows"></div><button class="add-row" data-act="add" style="border-top:none;padding-left:0"><svg><use href="#sym-plus"/></svg>Add a goal</button>' +
       '<div class="field-error" data-main></div><div class="btn-row"><button class="btn btn-sm" data-act="reset">Reset to defaults</button></div>' +
       '<div class="sheet-actions"><button class="btn" data-act="cancel">Cancel</button><button class="btn btn-primary" data-act="save">Save</button></div>', function (bd) {
-      function draw() {
-        q(bd, '#tierRows').innerHTML = rows.map(function (r, i) {
-          return '<div class="edit-row" data-i="' + i + '"><input class="input" data-f="name" value="' + esc(r.name) + '" placeholder="Goal" maxlength="30">' +
-            '<input class="input" data-f="target" inputmode="decimal" value="' + (isNum(r.target) ? (SY().isMx ? r.target : ptsTxt(r.target, 4)) : '') + '" placeholder="' + (SY().isMx ? '9.0' : ptsTxt(defaultTargets(data.grading).goal)) + '">' +
-            '<button class="mini-btn" data-act="remove" data-i="' + i + '" aria-label="Remove"><svg><use href="#sym-close"/></svg></button></div>';
-        }).join('');
+      function rowHTML(r) {
+        return '<div class="edit-row" data-id="' + esc(r.id) + '"><input class="input" data-f="name" value="' + esc(r.name) + '" placeholder="Goal" maxlength="30">' +
+          '<input class="input" data-f="target" inputmode="decimal" value="' + (isNum(r.target) ? (SY().isMx ? r.target : ptsTxt(r.target, 4)) : '') + '" placeholder="' + (SY().isMx ? '9.0' : ptsTxt(defaultTargets(data.grading).goal)) + '">' +
+          '<button class="mini-btn" data-act="remove" aria-label="Remove"><svg><use href="#sym-close"/></svg></button></div>';
+      }
+      function draw() { q(bd, '#tierRows').innerHTML = rows.map(rowHTML).join(''); }
+      function rowOf(el) {
+        var node = el.closest('.edit-row');
+        return node && rows.filter(function (r) { return r.id === node.dataset.id; })[0];
       }
       q(bd, '#tierRows').addEventListener('input', function (e) {
-        var row = e.target.closest('.edit-row'); if (!row) return;
-        var r = rows[+row.dataset.i];
+        var r = rowOf(e.target); if (!r) return;
         if (e.target.dataset.f === 'name') r.name = e.target.value;
         else { var v = SY().isMx ? num(e.target.value) : ptsFromText(e.target.value); r.target = v === null || isNaN(v) ? null : v; }
       });
-      bd._acts.add = function () { rows.push({ id: S.uid('tier'), name: '', target: null }); draw(); };
-      bd._acts.remove = function (el) { rows.splice(+el.dataset.i, 1); draw(); };
+      // Only the row that changes is touched, so the keyboard stays up and nothing jumps.
+      bd._acts.add = function () {
+        var r = { id: S.uid('tier'), name: '', target: null };
+        rows.push(r);
+        var box = q(bd, '#tierRows');
+        box.insertAdjacentHTML('beforeend', rowHTML(r));
+        box.lastElementChild.classList.add('is-new');
+        box.lastElementChild.querySelector('input').focus({ preventScroll: true });
+      };
+      bd._acts.remove = function (el) {
+        var r = rowOf(el); if (!r) return;
+        rows.splice(rows.indexOf(r), 1);
+        el.closest('.edit-row').remove();
+      };
       bd._acts.reset = function () {
-        var dt = defaultTargets(data.grading);
-        rows = S.defaultTiers();
-        rows.forEach(function (r) { r.target = dt[r.id]; if (I.getLang() === 'es' && SPANISH_TIER_NAMES[r.name]) r.name = SPANISH_TIER_NAMES[r.name]; });
+        rows = freshTiers(data.grading);
         draw();
       };
       bd._acts.cancel = function () { closeSheet(bd); };
@@ -4191,7 +4318,7 @@
         list.splice(at, 1);
         persist();
         slideRows(rem.id, renderAll);
-        showToast(rem.text + ' · done', { action: 'Undo', onAction: function () { reminders().splice(Math.min(at, reminders().length), 0, rem); persist(); slideRows(rem.id, renderAll); } });
+        showUndo(rem.text + ' · done', function () { reminders().splice(Math.min(at, reminders().length), 0, rem); persist(); slideRows(rem.id, renderAll); });
       }, reducedMotion() ? 0 : 380);
     },
     'toggle-upcoming': function () { ui.showAllUpcoming = !ui.showAllUpcoming; renderTab('overview'); },
@@ -4208,7 +4335,7 @@
         ui.justChecked = null;
       }
       set(!it.done);
-      showToast(it.done ? it.name + ' · pending grade' : it.name + ' · not done yet', { action: 'Undo', onAction: function () { set(!it.done); } });
+      showUndo(it.done ? it.name + ' · pending grade' : it.name + ' · not done yet', function () { set(!it.done); });
     },
     'grade-bar': function (el, e) {
       // Already opened by the finger lifting (see wireGradeBars); a click from a mouse or
@@ -4261,7 +4388,7 @@
       c.absences.count++;
       commit();
       var a = c.absences;
-      showToast('Absence added · ' + (isNum(a.limit) ? a.count + ' of ' + a.limit : a.count + ' so far'), { action: 'Undo', onAction: function () { if (a.count > 0) a.count--; commit(); } });
+      showUndo('Absence added · ' + (isNum(a.limit) ? a.count + ' of ' + a.limit : a.count + ' so far'), function () { if (a.count > 0) a.count--; commit(); });
     },
     'abs-minus': function () { var c = currentCourse(); if (!c || !c.absences || !c.absences.count) return; c.absences.count--; commit(); },
     'recap-best': function (el) {
@@ -4429,6 +4556,7 @@
     opts = opts || {};
     var t = $('toast'), a = $('toastAction');
     hideImpact();
+    hideUndo();
     $('toastText').textContent = text;
     a.classList.toggle('hidden', !opts.action);
     if (opts.action) { a.textContent = opts.action; a.onclick = function () { hideToast(); opts.onAction(); }; }
@@ -4439,6 +4567,32 @@
     toastTimer = setTimeout(hideToast, opts.duration || 2600);
   }
   function hideToast() { var t = $('toast'); t.classList.remove('is-open'); setTimeout(function () { if (!t.classList.contains('is-open')) t.classList.add('hidden'); }, 300); }
+
+  // Undo is just its button. What it brings back is only said to VoiceOver.
+  var undoTimer = null;
+  function showUndo(said, onUndo) {
+    var u = $('undo');
+    hideImpact();
+    hideToast();
+    $('undoSaid').textContent = '';
+    $('undoBtn').onclick = function () { hideUndo(); onUndo(); };
+    // One already there (two things deleted in a row) springs in again for the new one.
+    u.classList.remove('hidden', 'is-open');
+    u.classList.add('is-reset');
+    void u.offsetWidth;
+    $('undoSaid').textContent = said;
+    u.classList.remove('is-reset');
+    u.classList.add('is-open');
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(hideUndo, 4000);
+  }
+  function hideUndo() {
+    var u = $('undo');
+    clearTimeout(undoTimer);
+    if (!u.classList.contains('is-open')) return;
+    u.classList.remove('is-open');
+    setTimeout(function () { if (!u.classList.contains('is-open')) u.classList.add('hidden'); }, 300);
+  }
 
   var THEME_COLORS = { light: '#FFFFFF', dark: '#141012' };
   var darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -4484,6 +4638,7 @@
   wireEdgeSwipe();
   wireTryTracks();
   wireGradeBars();
+  wireAvgChart();
   wireHold();
   I.watch(document);
   if (history.state && history.state.ace) history.replaceState(null, '');

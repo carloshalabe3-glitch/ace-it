@@ -88,6 +88,15 @@
     return out;
   }
 
+  // Whether two systems are the same one, for the goals: same scale, and a GPA with the same
+  // top or none at all. Changing only the rounding, the decimals or where a letter starts keeps
+  // the system, also when that means going from a preset to Custom.
+  function sameSystem(a, b) {
+    a = normGrading(a); b = normGrading(b);
+    var top = function (n) { return n.gpa ? Math.max.apply(null, n.letters.map(function (x) { return x.gpa; })) : null; };
+    return a.worst === b.worst && a.best === b.best && top(a) === top(b);
+  }
+
   var SYS;
   function q(x) { return Math.round(x * 1e9) / 1e9; }
   function setSystem(g) {
@@ -982,6 +991,7 @@
     US_LETTERS: US_LETTERS,
     presetGrading: presetGrading,
     normGrading: normGrading,
+    sameSystem: sameSystem,
     setSystem: setSystem,
     system: system,
     letterOf: letterOf,

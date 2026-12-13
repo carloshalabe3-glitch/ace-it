@@ -32,6 +32,7 @@
   <defs>
     <symbol id="sym-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="sym-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="sym-undo" viewBox="0 0 24 24"><path d="M9 5.5L4.5 10 9 14.5"/><path d="M4.5 10H14a5 5 0 0 1 0 10h-3"/></symbol>
     <symbol id="sym-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
     <symbol id="sym-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
     <symbol id="sym-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
@@ -70,6 +71,7 @@
 
 <div id="impact" class="impact hidden" role="status" aria-live="polite"></div>
 <div id="toast" class="toast hidden"><span id="toastText"></span><button class="toast-action hidden" id="toastAction"></button></div>
+<div id="undo" class="undo hidden"><span id="undoSaid" class="sr-only" role="status"></span><button id="undoBtn" class="undo-btn"><svg aria-hidden="true"><use href="#sym-undo"/></svg><span>Undo</span></button></div>
 <input type="file" id="restoreFile" accept="application/json,.json,text/plain" class="hidden">
 
 <script src="grades.js"></script>
