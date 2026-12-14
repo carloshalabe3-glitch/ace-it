@@ -22,7 +22,8 @@
   // targets and GPA work on that system's own numbers.
   // The system in use is set once with setSystem(data.grading); with none it's Mexico 0-10.
 
-  // US letters (A to F with + and -; no A+). min = lowest percent, gpa = grade points.
+  // US letters (A to F with + and -). min = lowest percent, gpa = grade points. A+ is a switch,
+  // off by default: see presetGrading.
   var US_LETTERS = [
     { l: 'A', min: 93, gpa: 4.0 }, { l: 'A−', min: 90, gpa: 3.7 }, { l: 'B+', min: 87, gpa: 3.3 },
     { l: 'B', min: 83, gpa: 3.0 }, { l: 'B−', min: 80, gpa: 2.7 }, { l: 'C+', min: 77, gpa: 2.3 },
@@ -40,13 +41,22 @@
     de: { worst: 6, best: 1, step: 0.1, dec: 2, pass: 4, ladder: [1, 1.3, 1.7, 2, 2.3, 2.7, 3, 3.3, 3.7, 4] }
   };
   var PRESET_IDS = ['mx', 'us', 'pct', 'g20', 'de'];
+  var A_PLUS = { l: 'A+', min: 97 };
 
-  function presetGrading(id) {
+  // aPlus (United States only): what an A+ is worth, 4 or 4.3. Without it there's no A+.
+  function presetGrading(id, aPlus) {
     var p = PRESETS[id] || PRESETS.mx;
     var g = JSON.parse(JSON.stringify(p));
     g.preset = PRESETS[id] ? id : 'mx';
     delete g.pass;
+    if (g.preset === 'us' && isNum(aPlus)) g.letters.unshift({ l: A_PLUS.l, min: A_PLUS.min, gpa: aPlus });
     return normGrading(g);
+  }
+  // What an A+ is worth with the United States system, or null with the switch off.
+  function aPlusOf(g) {
+    if (!g || g.preset !== 'us' || !Array.isArray(g.letters)) return null;
+    var p = g.letters.filter(function (x) { return x && x.l === A_PLUS.l; })[0];
+    return p && isNum(p.gpa) ? p.gpa : null;
   }
 
   // A saved grading system, checked; anything unusable falls back to Mexico 0-10.
@@ -90,9 +100,11 @@
 
   // Whether two systems are the same one, for the goals: same scale, and a GPA with the same
   // top or none at all. Changing only the rounding, the decimals or where a letter starts keeps
-  // the system, also when that means going from a preset to Custom.
+  // the system, also when that means going from a preset to Custom. So does the A+ switch,
+  // even when an A+ is worth more than an A.
   function sameSystem(a, b) {
     a = normGrading(a); b = normGrading(b);
+    if (a.preset === 'us' && b.preset === 'us') return true;
     var top = function (n) { return n.gpa ? Math.max.apply(null, n.letters.map(function (x) { return x.gpa; })) : null; };
     return a.worst === b.worst && a.best === b.best && top(a) === top(b);
   }
@@ -298,6 +310,15 @@
     out.final = r.final;
     var raw = r.raw;
     if (t === 0 && !SYS.letters) return out;
+    // With letters the percent always shows beside its letter ("89.0% → B+"). Only an official
+    // final sitting exactly where a letter starts is just the letter: that's how "A−" is saved
+    // when it's typed as a letter, and the school gave no percent.
+    if (SYS.letters && course && isNum(course.posted)) {
+      var atLetter = SYS.letters.some(function (x) { return Math.abs(x.at - course.posted) < 1e-9; });
+      if (onStep(course.posted) && isNum(r.itemsRaw) && roundFinal(r.itemsRaw, t) === r.final) raw = r.itemsRaw;
+      else if (atLetter) return out;
+    }
+    if (SYS.letters) { out.raw = raw; out.rawText = fmtRaw(raw, t); return out; }
     if (t === 0) { out.raw = raw; out.rawText = fmtRaw(raw, t); return out; }
     var whole = SYS.isMx ? function (x) { return Math.abs(x - Math.round(x)) < 1e-9; } : onStep;
     if (course && isNum(course.posted) && whole(course.posted)) {
@@ -990,6 +1011,7 @@
     PRESET_IDS: PRESET_IDS,
     US_LETTERS: US_LETTERS,
     presetGrading: presetGrading,
+    aPlusOf: aPlusOf,
     normGrading: normGrading,
     sameSystem: sameSystem,
     setSystem: setSystem,

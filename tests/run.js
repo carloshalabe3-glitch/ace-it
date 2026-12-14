@@ -696,6 +696,57 @@ test('rounding, decimals and letter cutoffs keep the system; a new scale or top 
   eq(G.sameSystem(null, { preset: 'custom', worst: 0, best: 10, step: 0.5 }), true, 'Mexico with half steps');
 });
 
+console.log('A+ switch (United States)');
+test('off: the United States system is exactly the one before', function () {
+  eq(JSON.stringify(G.presetGrading('us')), JSON.stringify(G.presetGrading('us', null)));
+  eq(G.presetGrading('us').letters.length, 12); eq(G.presetGrading('us').letters[0].l, 'A');
+  eq(G.aPlusOf(G.presetGrading('us')), null); eq(G.aPlusOf(G.presetGrading('mx', 4.3)), null);
+  ['mx', 'pct', 'g20', 'de'].forEach(function (id) { eq(JSON.stringify(G.presetGrading(id, 4.3)), JSON.stringify(G.presetGrading(id))); });
+});
+test('on: A+ from 97%, worth 4.0 or 4.3', function () {
+  [4, 4.3].forEach(function (worth) {
+    var g = G.presetGrading('us', worth);
+    eq(G.aPlusOf(g), worth); eq(g.preset, 'us'); eq(g.letters.length, 13);
+    eq(G.aPlusOf(G.normGrading(JSON.parse(JSON.stringify(g)))), worth, 'saved and read back');
+    withSystem(g, function () {
+      eq(G.finalLabel(9.7), 'A+'); eq(G.finalLabel(9.6), 'A'); eq(G.finalLabel(10), 'A+');
+      eq(G.finalLabel(G.roundFinal(9.65, 5)), 'A+'); eq(G.finalLabel(G.roundFinal(9.649, 5)), 'A'); eq(G.finalLabel(G.roundFinal(9.69, 0)), 'A');
+      near(G.points(9.7), worth); near(G.points(9.6), 4); near(G.points(9.0), 3.7); eq(G.system().maxPoints, worth);
+      near(G.parseScore('A+').score, 9.7); near(G.parseScore('a').score, 9.3);
+      eq(G.bands(6).map(function (b) { return b.key; }).join(''), 'ABCDF');
+    });
+    eq(G.sameSystem(G.presetGrading('us'), g), true, 'the switch keeps the goals');
+  });
+});
+test('A+ saves, backs up and restores', function () {
+  var d = Store.freshData(); d.grading = G.presetGrading('us', 4.3);
+  eq(G.aPlusOf(Store.normalize(d).grading), 4.3);
+  eq(G.aPlusOf(Store.parseBackup(Store.exportBackup(d)).grading), 4.3);
+});
+
+console.log('Percent and letter together');
+test('a whole percent shows beside its letter', function () {
+  withSystem('us', function () {
+    var c = course([cat('a', 100, [item('x', 8.9)])]);
+    eq(G.shownGradeText(c, G.computeCourse(c)), '89.0% → B+');
+    var s = { mode: 'single', rounding: { threshold: 5 }, categories: [], single: { expected: 8.9 } };
+    eq(G.shownGradeText(s, G.computeCourse(s)), '89.0% → B+');
+  });
+});
+test('an official final: typed percent shows both, a typed letter is just the letter', function () {
+  withSystem('us', function () {
+    function text(posted, t) { var c = { mode: 'single', rounding: { threshold: t }, categories: [], single: {}, posted: posted, done: true }; return G.shownGradeText(c, G.computeCourse(c)); }
+    eq(text(9.2, 5), '92.0% → A−'); eq(text(9.0, 5), 'A−'); eq(text(G.parseScore('B+').score, 5), 'B+');
+    eq(text(9.24, 5), '92.4% → A−'); eq(text(9.2, 0), '92.00% → A−'); eq(text(9.0, 0), 'A−');
+  });
+});
+test('without letters a whole grade is still only itself', function () {
+  var s = { mode: 'single', rounding: { threshold: 5 }, categories: [], single: { expected: 9 } };
+  eq(G.shownGradeText(s, G.computeCourse(s)), '9');
+  withSystem('pct', function () { eq(G.shownGradeText(s, G.computeCourse(s)), '90'); });
+  withSystem('g20', function () { eq(G.shownGradeText(s, G.computeCourse(s)), '18'); });
+});
+
 var privateTests = path.join(__dirname, '..', '..', 'ace-it-private', 'seed.test.js');
 if (fs.existsSync(privateTests)) {
   console.log('Your data (private, outside the repo)');

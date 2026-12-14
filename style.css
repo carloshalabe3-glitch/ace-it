@@ -586,6 +586,8 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .edit-rows { display: flex; flex-direction: column; gap: 0.5rem; }
 .edit-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 34px; gap: 0.45rem; align-items: center; }
 .edit-row .input { min-height: 42px; padding: 0.55rem 0.65rem; }
+.range-lines { display: grid; gap: 0.35rem; justify-items: start; }
+.is-suggested::placeholder { color: var(--ink); opacity: 1; }
 .edit-row.is-new { animation: rowIn 260ms var(--ease-out) backwards; }
 @keyframes rowIn { from { opacity: 0; transform: translateY(-10px); } }
 .edit-row-head { font-size: 0.74rem; color: var(--ink-mute); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
@@ -633,6 +635,16 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .choice.is-on { border-color: var(--accent); background: var(--accent-tint); }
 .choice b { display: block; font-size: 1rem; }
 .gs-note { display: flex; align-items: center; gap: 0.45rem; margin: -0.1rem 0.2rem 0.75rem; color: var(--accent); font-size: 0.92rem; font-weight: 600; animation: rowIn 260ms var(--ease-out) backwards; }
+/* Under United States: the A+ switch, and what it's worth once it's on. */
+.gs-plus { background: var(--field); border-radius: 16px; padding: 0 1rem; margin: -0.1rem 0 0.6rem; animation: rowIn 260ms var(--ease-out) backwards; }
+.gs-plus-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 56px; }
+.gs-plus-row b { font-size: 1.15rem; letter-spacing: -0.01em; }
+.gs-plus-row small { color: var(--ink-soft); font-size: 0.85rem; margin-left: 0.5rem; }
+.gs-plus-row .seg { width: 148px; }
+.gs-plus-more { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--t-med) var(--ease-out), opacity var(--t-med), visibility 0s var(--t-med); }
+.gs-plus-more > .gs-plus-row { min-height: 0; overflow: hidden; }
+.gs-plus.is-on .gs-plus-more { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows var(--t-med) var(--ease-out), opacity var(--t-med); }
+.gs-plus.is-on .gs-plus-more > .gs-plus-row { box-shadow: inset 0 1px 0 var(--line); min-height: 60px; }
 .gs-note svg { width: 18px; height: 18px; flex-shrink: 0; }
 .choice small { display: block; color: var(--ink-soft); font-size: 0.85rem; margin-top: 0.15rem; }
 
@@ -757,28 +769,11 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .sheet-section { font-size: 0.78rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-mute); margin: 1.2rem 0 0.55rem; }
 
 /* ================================================================
-   Toast
+   Small popups: one pill, one place. Solid red = a button (Undo, Back up).
+   Light = only says something (Saved), and taps go through it.
    ================================================================ */
 
-.toast {
-  position: fixed; left: 50%;
-  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 0.6rem);
-  transform: translateX(-50%) translateY(20px);
-  z-index: 80;
-  display: flex; align-items: center; gap: 0.9rem;
-  background: rgba(26, 20, 20, 0.86); color: var(--bg);
-  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-  font-size: 0.9rem; font-weight: 500;
-  padding: 0.75rem 1.1rem; border-radius: 999px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 12px 30px -10px rgba(0, 0, 0, 0.4);
-  opacity: 0; pointer-events: none;
-  transition: transform var(--t-med) var(--ease-out), opacity var(--t-med);
-  max-width: calc(100% - 2rem);
-}
-.toast.is-open { transform: translateX(-50%); opacity: 1; pointer-events: auto; transition: transform var(--t-bouncy) var(--spring-bouncy), opacity 180ms; }
-.toast.no-tabbar { bottom: calc(env(safe-area-inset-bottom) + 1rem); }
-/* Undo: just the button. */
-.undo {
+.toast, .undo {
   position: fixed; left: calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);
   bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 0.6rem);
   z-index: 80;
@@ -786,22 +781,33 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
   opacity: 0; pointer-events: none;
   transition: transform 220ms var(--ease-out), opacity 160ms ease;
 }
-.undo.no-tabbar { bottom: calc(env(safe-area-inset-bottom) + 1rem); }
-.undo.is-reset { transition: none; }
-.undo.is-open { transform: translateX(-50%); opacity: 1; pointer-events: auto; transition: transform var(--t-bouncy) var(--spring-bouncy), opacity 140ms ease; }
-.undo-btn {
+.toast { width: max-content; max-width: calc(100% - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+.toast.no-tabbar, .undo.no-tabbar { bottom: calc(env(safe-area-inset-bottom) + 1rem); }
+.toast.is-reset, .undo.is-reset { transition: none; }
+.undo.is-open { pointer-events: auto; }
+.toast.is-open, .undo.is-open { transform: translateX(-50%); opacity: 1; transition: transform var(--t-bouncy) var(--spring-bouncy), opacity 140ms ease; }
+.undo-btn, .toast-pill {
   display: flex; align-items: center; gap: 0.45rem; min-height: 46px; padding: 0 1.3rem 0 1.1rem;
-  border: none; border-radius: 999px; background: var(--accent); color: #FFFFFF;
+  border: none; border-radius: 999px;
   font-size: 1.05rem; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap;
+}
+.undo-btn {
+  background: var(--accent); color: #FFFFFF;
   /* the ring is the page's own color: it only shows over the red average card */
   box-shadow: 0 0 0 2px var(--bg), 0 12px 26px -10px color-mix(in srgb, var(--accent) 70%, transparent), 0 2px 6px -2px rgba(0, 0, 0, 0.25);
   transition: transform var(--spring-out);
 }
 .undo-btn:active { transform: scale(0.95); transition-duration: var(--press-in); }
-.undo-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-.toast-action { background: none; border: none; color: var(--accent-soft); font-weight: 700; font-size: 0.9rem; padding: 0; white-space: nowrap; }
-:where([data-theme="dark"]) .toast { background: rgba(52, 44, 46, 0.88); color: var(--ink); box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
-:where([data-theme="dark"]) .toast-action { color: var(--accent-deep); }
+.undo-btn svg, .toast-pill svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+/* Light: the page's own colors, a thin edge, the icon in red. */
+.toast-pill {
+  background: #FFFFFF; color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line-strong), 0 12px 26px -10px rgba(26, 20, 20, 0.35), 0 2px 6px -2px rgba(26, 20, 20, 0.14);
+}
+.toast-pill svg { color: var(--accent); }
+/* Long words at a big text size go to a second line instead of off the screen. */
+.toast-pill span { white-space: normal; text-wrap: balance; line-height: 1.2; padding: 0.35rem 0; }
+:where([data-theme="dark"]) .toast-pill { background: #332A2D; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 14px 30px -10px rgba(0, 0, 0, 0.8); }
 
 /* ================================================================
    The moment after a change: what it did to the final and to your average
@@ -962,7 +968,7 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 @media (prefers-reduced-motion: reduce) {
   .app.entering .screen.is-active, .app.entering .screen.is-active > *, .course-pane, .setup-inner,
   .brand-draw .bm-check, .brand-draw .bm-star, .num-pop, .seg.is-moving .seg-thumb, .g-now::before, .g-lab .goal-glyph,
-  .impact.is-open .im-val b, .chart-tip, .edit-row.is-new, .gs-note { animation: none !important; }
+  .impact.is-open .im-val b, .chart-tip, .edit-row.is-new, .gs-note, .gs-plus { animation: none !important; }
   .g-dot, .g-band, .seg-thumb, .tab-lens, .switch i::after { transition: none !important; }
   .sheet, .sheet-backdrop.is-open .sheet, .toast, .toast.is-open, .undo, .undo.is-open, .impact, .impact.is-open, .tabbar { transition: opacity var(--t-fast) !important; }
   .impact { transform: translateX(-50%); }
@@ -1214,9 +1220,8 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
 .screen.is-morph { left: env(safe-area-inset-left); right: env(safe-area-inset-right); }
 .setup { padding-left: calc(1.4rem + env(safe-area-inset-left)); padding-right: calc(1.4rem + env(safe-area-inset-right)); }
 .sheet-backdrop { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
-.tabbar, .toast, .impact { left: calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2); }
+.tabbar, .impact { left: calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2); }
 .tabbar { width: min(320px, calc(100% - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right))); }
-.toast { max-width: calc(100% - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)); }
 .impact { max-width: min(380px, calc(100% - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right))); }
 
 /* ================================================================

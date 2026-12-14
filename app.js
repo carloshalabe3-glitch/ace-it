@@ -44,6 +44,8 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  // An app word in the app's language, also when somebody has typed that same word.
+  function inLang(s) { return I.getLang() === 'es' && I.ES[s] || s; }
   function plural(n, word, many) { return n + ' ' + (n === 1 ? word : (many || word + 's')); }
   function icon(id, cls) { return '<svg class="icon ' + (cls || '') + '" aria-hidden="true"><use href="#sym-' + id + '"/></svg>'; }
   function num(text) {
@@ -56,9 +58,14 @@
   function fmtW(w) { return G.fmtNum(w, 2) + '%'; }
   function ceil2(x) { return (Math.ceil(x * 100 - 1e-7) / 100).toFixed(2); }
 
+  // When a save doesn't work (the phone is full), the change's own popup (Undo, "Moved", the
+  // Expected card) stays away, so it can't cover that message.
+  var saveFailedAt = 0;
+  function saveFailed() { return Date.now() - saveFailedAt < 1000; }
   function persist() {
     var ok = S.save(data);
-    if (!ok) showToast("Couldn't save. Your phone may be out of storage.");
+    if (!ok) saveFailedAt = Date.now();
+    if (!ok) showError('Free up space to save', "Couldn't save. Your phone may be out of storage.");
     if (data.onboarded && !persistAsked) {
       persistAsked = true;
       S.requestPersistence();
@@ -196,7 +203,7 @@
       if (!x || differs(x.raw, y.raw) || differs(x.fin, y.fin) || x.done !== y.done || x.counts !== y.counts) changed.push({ was: x || null, now: y });
     }
     for (id in a.per) if (!b.per[id]) changed.push({ was: a.per[id], now: null });
-    if (!changed.length) return;
+    if (!changed.length || saveFailed()) return;
     var one = changed.length === 1 ? changed[0] : null;
     var cells = '';
     if (one && one.now && isNum(one.now.fin)) {
@@ -398,11 +405,20 @@
       data.settings.futureAssumed = null;   // back to the Goal
     }
     data.grading = to;
+    capGoals(data.settings, to);
     // Mexico has no credits; dropping them keeps the data readable by version 1.0.1.
     if (to.preset === 'mx') data.courses.forEach(function (c) { delete c.credits; });
     if (isNum(passing)) data.settings.passingGrade = passing;
     if (threshold === 0 || threshold === 5 || threshold === 6) data.settings.defaultThreshold = threshold;
     useGrading();
+  }
+  // The A+ switch never moves a goal, except one above the top GPA: when an A+ goes back from
+  // 4.3 to 4.0, a 4.2 comes down to 4.0.
+  function capGoals(st, g) {
+    var top = withSystem(g, function () { return SY().gpa ? SY().maxPoints : null; });
+    if (top === null) return;
+    st.tiers.forEach(function (t) { if (t.target > top) t.target = top; });
+    if (isNum(st.futureAssumed) && st.futureAssumed > top) st.futureAssumed = top;
   }
   // A system's usual goals, named in the app's language.
   function freshTiers(g) {
@@ -436,10 +452,11 @@
     return err ? { error: err } : { letters: out };
   }
   // A grading system being picked, in setup or Settings:
-  // { preset, worst, best, step, dec, letters (as typed), credits }.
+  // { preset, worst, best, step, dec, letters (as typed), credits, aPlus (on/off), aPlusGpa }.
   function gradingDraft(g) {
     var n = G.normGrading(g);
-    return { preset: n.preset, worst: n.worst, best: n.best, step: n.step, dec: n.dec, letters: lettersText(n), credits: n.credits };
+    return { preset: n.preset, worst: n.worst, best: n.best, step: n.step, dec: n.dec, letters: lettersText(n), credits: n.credits,
+      aPlus: G.aPlusOf(n) !== null, aPlusGpa: G.aPlusOf(n) || 4 };
   }
   function segVal(root, name) { var o = root.querySelector('[data-seg="' + name + '"] .seg-opt.is-on'); return o ? o.dataset.val : null; }
   // Copies what was typed in the Custom fields into the draft.
@@ -455,7 +472,7 @@
   }
   // The draft as a grading system: { grading } or { error }.
   function draftGrading(d) {
-    if (d.preset !== 'custom') return { grading: G.presetGrading(d.preset) };
+    if (d.preset !== 'custom') return { grading: G.presetGrading(d.preset, d.aPlus ? d.aPlusGpa : null) };
     var lo = d.worst, hi = d.best;
     if (!isNum(lo) || !isNum(hi)) return { error: 'Enter the lowest and the best grade.' };
     if (Math.abs(hi - lo) < 1) return { error: 'The lowest and the best grade must be at least 1 apart.' };
@@ -487,7 +504,8 @@
   // Default goals in a system's average units, by goal id.
   function defaultTargets(g) {
     return withSystem(g, function () {
-      var out = {}, dp = 1, gpa = SY().gpa, max = SY().maxPoints;
+      // United States goals stay on the usual 4.0 scale, whatever an A+ is worth.
+      var out = {}, dp = 1, gpa = SY().gpa, max = SY().preset === 'us' ? 4 : SY().maxPoints;
       var at = function (k) { return +(max * k).toFixed(dp); }, part = [0.75, 0.875, 0.925, 0.975];
       // One decimal (3.5), or more on a tiny GPA scale so no two goals share a number.
       while (gpa && dp < 4 && part.some(function (k, i) { return i && at(k) === at(part[i - 1]); })) dp++;
@@ -498,8 +516,24 @@
   function gradingChoicesHTML(d, act) {
     return G.PRESET_IDS.concat('custom').map(function (id) {
       return '<button class="choice' + (d.preset === id ? ' is-on' : '') + '" data-act="' + act + '" data-val="' + id + '" aria-pressed="' + (d.preset === id) + '">' +
-        '<b>' + esc(GRADING_NAMES[id]) + '</b><small>' + esc(GRADING_SUBS[id]) + '</small></button>';
+        '<b>' + esc(GRADING_NAMES[id]) + '</b><small>' + esc(GRADING_SUBS[id]) + '</small></button>' +
+        (id === 'us' && d.preset === 'us' ? aPlusHTML(d) : '');
     }).join('') + (d.preset === 'custom' ? customGradingHTML(d) : '');
+  }
+  // Under United States: an A+ on or off, and what it's worth.
+  function aPlusHTML(d) {
+    return '<div class="gs-plus' + (d.aPlus ? ' is-on' : '') + '"><div class="gs-plus-row"><span><b>A+</b><small>From 97%</small></span>' +
+      '<label class="switch"><input type="checkbox" data-sw="gs-aplus" aria-label="A+"' + (d.aPlus ? ' checked' : '') + '><i></i></label></div>' +
+      '<div class="gs-plus-more"><div class="gs-plus-row"><span>Worth</span>' + segHTML('gs-aplus-gpa', [{ val: 4, label: '4.0' }, { val: 4.3, label: '4.3' }], d.aPlusGpa) + '</div></div></div>';
+  }
+  // The switch or its worth changed: the draft follows, and so do Custom's letters when they
+  // are the United States ones.
+  function setAPlus(root, d, on, gpa) {
+    var was = lettersText(draftGrading(Object.assign({}, d, { preset: 'us' })).grading);
+    if (on != null) d.aPlus = on;
+    if (gpa != null) d.aPlusGpa = gpa;
+    if (d.letters === was) d.letters = lettersText(draftGrading(Object.assign({}, d, { preset: 'us' })).grading);
+    root.querySelector('.gs-plus').classList.toggle('is-on', d.aPlus);
   }
   function customGradingHTML(d) {
     var n = function (x) { return isNum(x) ? G.fmtNum(x, 3) : ''; };
@@ -590,6 +624,8 @@
         if (r.grading) { passing = usualPass(r.grading); passTouched = false; }
         deps();
       };
+      bd._sws['gs-aplus'] = function (on) { setAPlus(bd, d, on); deps(); };
+      bd._segs['gs-aplus-gpa'] = function (v) { setAPlus(bd, d, null, +v); deps(); };
       bd._segs['gs-rule'] = function (v) { threshold = +v; deps(); };
       bd._segs['gs-step'] = function () { if (!passTouched) passing = usualPass(draftGrading((readCustom(bd, d), d)).grading || sys); deps(); };
       bd._segs['gs-dec'] = function () { deps(); };
@@ -634,7 +670,8 @@
     var fin = G.roundFinal(raw, t);
     // A whole projection is its own final: just the tile. (A course's grade passes
     // `always`: when it has a raw grade, the raw always shows, "10.00 → 10".)
-    var whole = (t === 0 && !SY().letters) || (!always && Math.abs(raw - fin) < 1e-9);
+    // With letters both always show, "89.0% → B+": the percent is never the letter itself.
+    var whole = !SY().letters && (t === 0 || (!always && Math.abs(raw - fin) < 1e-9));
     return '<span class="pair ' + (cls || '') + '"' + (key ? countAttr(key, raw, 'pair', t) : '') + '>' +
       (whole ? '' : '<span class="raw">' + rawTxt(raw, t) + '</span>' + ARROW + '<span class="sr-only"> rounds to </span>') + '<b class="fin">' + finTxt(fin) + '</b></span>';
   }
@@ -2217,12 +2254,13 @@
     });
     g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(90, base, W - 180, 3);
     c.toBlob(function (blob) {
-      if (!blob) { showToast('Couldn’t make the image.'); return; }
+      if (!blob) { showError('Try saving again', 'Couldn’t make the image.'); return; }
       var name = 'ace-compass-' + termLabel(t).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-recap.png';
       // In the iPhone app it goes straight to Photos (native/photos.js sets this up).
       if (window.AceSaveImage) {
-        window.AceSaveImage(blob).then(function () { showToast('Saved to Photos.'); }, function (err) {
-          showToast(err && err.denied ? 'To save it, allow Ace Compass to add photos in Settings.' : 'Couldn’t save the image.');
+        window.AceSaveImage(blob).then(function () { showToast('check', 'Saved', 'Saved to Photos.'); }, function (err) {
+          if (err && err.denied) showError('Allow Photos in Settings', 'To save it, allow Ace Compass to add photos in Settings.');
+          else showError('Try saving again', 'Couldn’t save the image.');
         });
         return;
       }
@@ -2237,7 +2275,7 @@
       a.href = url; a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-      showToast('Image saved.');
+      showToast('check', 'Saved', 'Image saved.');
     }, 'image/png');
   }
 
@@ -2407,7 +2445,7 @@
       var start = isNum(v) ? v : (isNum(hold) ? tryRound(hold) : 9);
       h += '<div class="try-row' + (isNum(v) ? ' is-set' : '') + '"><div class="try-top"><span class="try-name"><span class="row-title">' + esc(sl.name) + '</span><small>' + fmtW(sl.w) + '</small></span>' +
         '<input class="try-in" type="text" inputmode="decimal" autocomplete="off" data-try="' + esc(sl.key) + '" value="' + (isNum(v) ? sc(v) : '') + '" placeholder="' + (isNum(hold) ? sc(hold) : '–') + '" aria-label="Try a grade for ' + esc(sl.name) + '"></div>' +
-        '<div class="try-track" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="10" aria-valuenow="' + start + '" data-try-track="' + esc(sl.key) + '" aria-label="Slide a grade for ' + esc(sl.name) + '">' +
+        '<div class="try-track" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="10" aria-valuenow="' + start + '"' + (SY().isMx ? '' : ' aria-valuetext="' + esc(sc(start)) + '"') + ' data-try-track="' + esc(sl.key) + '" aria-label="Slide a grade for ' + esc(sl.name) + '">' +
         '<div class="tt-inner"><div class="tt-rail"><div class="tt-fill" style="transform:scaleX(' + start / 10 + ')"></div></div>' +
         '<div class="tt-marks">' + tryMarksHTML(c, trials, sl.key, hold, start) + '</div>' +
         '<div class="tt-run" style="transform:translate3d(' + start * 10 + '%,0,0)"><div class="tt-thumb"></div></div></div></div></div>';
@@ -2431,7 +2469,10 @@
     var p = Math.min(10, Math.max(0, pos != null ? pos : v)) / 10;
     tk.querySelector('.tt-run').style.transform = 'translate3d(' + p * 100 + '%,0,0)';
     tk.querySelector('.tt-fill').style.transform = 'scaleX(' + p + ')';
-    tk.setAttribute('aria-valuenow', SY().isMx ? G.fmtNum(v, 2) : sc(v));
+    // The value is on the 0-10 the grades are kept on (the arrow keys read it back);
+    // the system's own number is what's said.
+    tk.setAttribute('aria-valuenow', SY().isMx ? G.fmtNum(v, 2) : v);
+    if (!SY().isMx) tk.setAttribute('aria-valuetext', sc(v));
     var ms = tk.querySelectorAll('.tt-mark');
     for (var i = 0; i < ms.length; i++) ms[i].classList.toggle('is-hit', v >= +ms[i].dataset.at - 1e-9);
   }
@@ -2616,7 +2657,9 @@
     } else {
       h += projBox('Expected', r.expected, t, r.expectedPendingSource === 'assumed' ? 'Assumed (no estimate set)' : 'Your estimate');
       var range = isNum(s.low) || isNum(s.high)
-        ? pairHTML(r.worst, t, 'is-muted') + '<span class="proj-note" style="display:inline"> to </span>' + pairHTML(r.best, t, 'is-muted')
+        ? (SY().letters   // percent and letter: one line each
+          ? '<span class="range-lines">' + pairHTML(r.worst, t, 'is-muted') + '<span class="sr-only"> to </span>' + pairHTML(r.best, t, 'is-muted') + '</span>'
+          : pairHTML(r.worst, t, 'is-muted') + '<span class="proj-note" style="display:inline"> to </span>' + pairHTML(r.best, t, 'is-muted'))
         : '<span class="row-value">Not set</span>';
       h += '<div class="proj"><div class="proj-label">Range</div><div class="proj-val" style="font-size:1rem">' + range + '</div></div></div>';
       h += tipHTML('single-est', 'This professor grades at the end, so it counts in your cumulative as an estimate until you enter the official grade.');
@@ -3137,11 +3180,11 @@
   function moveTerm(term, dir) {
     var list = sortedTerms();
     var i = list.indexOf(term), j = i + dir;
-    if (j < 0 || j >= list.length) { showToast(dir < 0 ? 'Already the first term.' : 'Already the last term.'); return; }
+    if (j < 0 || j >= list.length) { if (dir < 0) showToast('terms', 'Already first', 'Already the first term.'); else showToast('terms', 'Already last', 'Already the last term.'); return; }
     var o = list[i].order; list[i].order = list[j].order; list[j].order = o;
     if (list[i].order === list[j].order) list[i].order += dir;
     commit();
-    showToast('Moved ' + (dir < 0 ? 'earlier' : 'later') + '.');
+    showToast(dir < 0 ? 'up' : 'down', 'Moved', 'Moved ' + (dir < 0 ? 'earlier' : 'later') + '.');
   }
 
   // ---------- course ----------
@@ -3221,18 +3264,44 @@
       bd._sws['c-finished'] = function (on) { finished = on; sync(); if (on) q(bd, '#cFinal').focus(); };
       if (q(bd, '#cFinal')) q(bd, '#cFinal').addEventListener('input', finalHint);
 
-      // Category rows: a name and a weight per row, + adds another.
-      var catRows = [{ name: '', weight: '' }, { name: '', weight: '' }];
-      var CAT_EXAMPLES = ['Exams', 'Homework', 'Project', 'Quizzes', 'Participation'];
+      // Category rows: a name and a weight per row, + adds another. Each row suggests a name
+      // (in gray): with only a weight typed, that's the name it's saved with.
+      var CAT_EXAMPLES = ['Exams', 'Homework', 'Project', 'Quizzes', 'Participation'].map(inLang);
+      var catRows = [];
+      function nameKey(s) { return s.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+      // A suggestion no other row has, typed or suggested.
+      function freeHint(me) {
+        var used = {};
+        catRows.forEach(function (r) { if (r !== me) { used[nameKey(r.name)] = true; used[nameKey(r.hint)] = true; used[nameKey(r.own)] = true; } });
+        var ok = CAT_EXAMPLES.filter(function (x) { return !used[nameKey(x)]; })[0];
+        for (var n = catRows.length; !ok; n++) if (!used[nameKey(inLang('Category') + ' ' + n)]) ok = inLang('Category') + ' ' + n;
+        return ok;
+      }
+      function newCatRow() { var r = { name: '', weight: '', hint: '', own: '' }; catRows.push(r); r.own = r.hint = freeHint(r); return r; }
+      newCatRow(); newCatRow();
+      // After typing: a row's own suggestion gives way to another one while a different row has
+      // that name typed ("Exams" on the way to "Exams 2" gives it back), and it turns from gray
+      // to dark once the row has a weight, because now it's the real name.
+      function syncHints() {
+        var nodes = q(bd, '#newCatRows').children;
+        catRows.forEach(function (r, i) {
+          var taken = function (h) { return catRows.some(function (o) { return o !== r && o.name.trim() && nameKey(o.name) === nameKey(h); }); };
+          if (!taken(r.own)) r.hint = r.own; else if (r.hint === r.own || taken(r.hint)) r.hint = freeHint(r);
+          var inp = nodes[i].querySelector('[data-f="name"]');
+          if (inp.placeholder !== r.hint) inp.placeholder = r.hint;
+          inp.classList.toggle('is-suggested', !!String(r.weight).trim());
+        });
+      }
       function drawCats(focusIndex) {
         var box = q(bd, '#newCatRows');
         if (!box) return;
         box.innerHTML = catRows.map(function (r, i) {
           return '<div class="edit-row" data-i="' + i + '">' +
-            '<input class="input" data-f="name" value="' + esc(r.name) + '" placeholder="' + (CAT_EXAMPLES[i] || 'Category') + '" maxlength="40" autocomplete="off" enterkeyhint="next" aria-label="Category ' + (i + 1) + ' name">' +
+            '<input class="input" data-f="name" value="' + esc(r.name) + '" placeholder="' + esc(r.hint) + '" maxlength="40" autocomplete="off" enterkeyhint="next" aria-label="Category ' + (i + 1) + ' name">' +
             '<input class="input" data-f="weight" value="' + esc(r.weight) + '" placeholder="%" inputmode="decimal" enterkeyhint="next" aria-label="Category ' + (i + 1) + ' weight">' +
             '<button type="button" class="mini-btn" data-act="remove-cat-row" data-i="' + i + '" aria-label="Remove category ' + (i + 1) + '"><svg><use href="#sym-close"/></svg></button></div>';
         }).join('');
+        syncHints();
         catSum();
         if (focusIndex != null) { var f = box.querySelectorAll('[data-f="name"]')[focusIndex]; if (f) f.focus(); }
       }
@@ -3249,6 +3318,7 @@
         q(bd, '#newCatRows').addEventListener('input', function (e) {
           var row = e.target.closest('.edit-row'); if (!row || !e.target.dataset.f) return;
           catRows[+row.dataset.i][e.target.dataset.f] = e.target.value;
+          syncHints();
           if (e.target.dataset.f === 'weight') catSum();
         });
         // Return moves on: name -> weight -> next row (a new one after the last).
@@ -3258,13 +3328,13 @@
           e.preventDefault();
           var i = +row.dataset.i;
           if (e.target.dataset.f === 'name') { row.querySelector('[data-f="weight"]').focus(); return; }
-          if (i === catRows.length - 1) { catRows.push({ name: '', weight: '' }); drawCats(i + 1); }
+          if (i === catRows.length - 1) { newCatRow(); drawCats(i + 1); }
           else q(bd, '#newCatRows').querySelectorAll('[data-f="name"]')[i + 1].focus();
         });
-        bd._acts['add-cat-row'] = function () { catRows.push({ name: '', weight: '' }); drawCats(catRows.length - 1); };
+        bd._acts['add-cat-row'] = function () { newCatRow(); drawCats(catRows.length - 1); };
         bd._acts['remove-cat-row'] = function (el) {
-          if (catRows.length === 1) catRows[0] = { name: '', weight: '' };
-          else catRows.splice(+el.dataset.i, 1);
+          catRows.splice(+el.dataset.i, 1);
+          if (!catRows.length) newCatRow();
           drawCats();
         };
         drawCats();
@@ -3274,7 +3344,7 @@
         for (var i = 0; i < catRows.length; i++) {
           var nm = catRows[i].name.trim(), w = num(catRows[i].weight);
           if (!nm && w === null) continue;
-          if (!nm) return { error: 'Name the category that’s worth ' + catRows[i].weight + '%.' };
+          if (!nm) nm = catRows[i].hint;
           if (w === null) return { error: 'Give ' + nm + ' a weight.' };
           if (isNaN(w) || w < 0 || w > 100) return { error: 'Weights go from 0 to 100.' };
           out.push({ name: nm, weight: w });
@@ -3754,7 +3824,7 @@
     var share = shareHint(c, cat, isNew);
     var moreOpen = isNum(it.weight) || it.adjustments.length > 0;
     var html = '<h2>' + (isNew ? 'New item' : 'Edit item') + '</h2>' +
-      '<div class="field"><label for="iName">Name</label><input type="text" id="iName" maxlength="60" autocomplete="off" placeholder="' + esc(suggestName(cat)) + '" value="' + esc(it.name) + '"></div>' +
+      '<div class="field"><label for="iName">Name' + (isNew ? ' <span class="opt">optional</span>' : '') + '</label><input type="text" id="iName" class="is-suggested" maxlength="60" autocomplete="off" placeholder="' + esc(suggestName(cat)) + '" value="' + esc(it.name) + '"></div>' +
       (c.categories.length > 1 ? '<div class="field"><label for="iCat">Category</label><select id="iCat">' + c.categories.map(function (g) { return '<option value="' + g.id + '"' + (g.id === cat.id ? ' selected' : '') + '>' + esc(g.name) + ' (' + G.fmtNum(g.weight) + '%)</option>'; }).join('') + '</select></div>' : '') +
       '<div class="field">' + segHTML('i-status', [{ val: 'graded', label: 'Graded' }, { val: 'pending', label: 'Pending' }], status) + '</div>' +
       '<div class="field-inline" id="doneField"><span>Done, waiting for grade<small style="display:block;color:var(--ink-soft);font-size:.8rem">Checked off in Coming up</small></span>' + switchHTML('i-done', !!it.done) + '</div>' +
@@ -3840,7 +3910,9 @@
   }
   function suggestName(cat) {
     var base = I.singular(cat.name.split(/[+\/]/)[0]) || 'Item';
-    return base + ' ' + (cat.items.length + 1);
+    var n = cat.items.length + 1, has = function (x) { return cat.items.some(function (it) { return it.name.trim().toLowerCase() === x.toLowerCase(); }); };
+    while (has(base + ' ' + n)) n++;
+    return base + ' ' + n;
   }
 
   // ---------- end of term: enter the official finals in one place ----------
@@ -4069,9 +4141,10 @@
       bd._acts['export'] = exportBackupFile;
       bd._acts.copy = function () {
         var text = S.exportBackup(data);
-        var done = function () { markBackedUp(); showToast('Backup copied. Paste it somewhere safe.'); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text) ? done() : showToast("Couldn't copy. Use Save backup file instead."); });
-        else if (fallbackCopy(text)) done(); else showToast("Couldn't copy. Use Save backup file instead.");
+        var done = function () { markBackedUp(); showToast('copy', 'Copied', 'Backup copied. Paste it somewhere safe.'); };
+        var failed = function () { showError('Save the file instead', "Couldn't copy. Use Save backup file instead."); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text) ? done() : failed(); });
+        else if (fallbackCopy(text)) done(); else failed();
       };
       bd._acts.pick = function () { restoreFrom = bd; $('restoreFile').click(); };
       bd._acts.paste = function () {
@@ -4099,7 +4172,7 @@
     var file = null;
     try { file = new File([blob], name, { type: 'application/json' }); } catch (e) {}
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: 'Ace Compass backup' }).then(function () { markBackedUp(); showToast('Backup saved.'); }, function (err) {
+      navigator.share({ files: [file], title: 'Ace Compass backup' }).then(function () { markBackedUp(); showToast('check', 'Saved', 'Backup saved.'); }, function (err) {
         if (err && err.name !== 'AbortError') downloadBlob(blob, name);
       });
       return;
@@ -4113,7 +4186,7 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
     markBackedUp();
-    showToast('Backup file saved.');
+    showToast('check', 'Saved', 'Backup file saved.');
   }
 
   var RESTORE_ERRORS = {
@@ -4122,11 +4195,14 @@
     'newer-version': 'That backup is from a newer version of Ace Compass. Update the app (close and reopen it) and try again.'
   };
 
+  // The same, for the small popup when no sheet is open to say it in.
+  var RESTORE_SHORT = { 'bad-json': 'Pick a backup file', 'not-backup': 'Pick a backup file', 'newer-version': 'Update the app first' };
+
   function tryRestore(text, bd) {
     var parsed;
     try { parsed = S.parseBackup(text); } catch (e) {
       var msg = RESTORE_ERRORS[e.message] || 'That backup couldn’t be read.';
-      if (bd) setErr(bd, msg); else showToast(msg);
+      if (bd) setErr(bd, msg); else showError(RESTORE_SHORT[e.message] || 'Try another backup', msg);
       return;
     }
     var summary = plural(parsed.terms.length, 'term') + ' and ' + plural(parsed.courses.length, 'course');
@@ -4141,7 +4217,7 @@
       renderAll();
       goTab('overview');
       markBackedUp();
-      showToast('Restored ' + summary + '.');
+      showToast('check', 'Restored', 'Restored ' + summary + '.');
     }
     if (data.courses.length || data.terms.length) {
       confirmSheet('Replace everything?', 'This replaces all the data on this phone with the backup’s ' + summary + '. There’s no undo.', 'Restore', apply);
@@ -4154,13 +4230,22 @@
     if (!f) return;
     var reader = new FileReader();
     reader.onload = function () { tryRestore(String(reader.result || ''), restoreFrom && document.body.contains(restoreFrom) ? restoreFrom : null); };
-    reader.onerror = function () { showToast('That file couldn’t be opened.'); };
+    reader.onerror = function () { showError('Try another file', 'That file couldn’t be opened.'); };
     reader.readAsText(f);
   });
 
-  // A monthly nudge to back up, like the habit apps.
-  function maybeNudgeBackup() {
+  // A monthly nudge to back up, like the habit apps. Never with iCloud sync on: the grades are
+  // already somewhere else. The iPhone app finds out a moment after opening (AceCloud.known),
+  // so until then it waits, and if it never finds out it says nothing.
+  function maybeNudgeBackup(tries) {
     if (!data.courses.length) return;
+    var cloud = window.AceCloud;
+    if (cloud && cloud.on) return;
+    if (cloud && !cloud.known) {
+      if ((tries || 0) < 10) setTimeout(function () { maybeNudgeBackup((tries || 0) + 1); }, 1000);
+      return;
+    }
+    if (document.querySelector('.sheet-backdrop')) return;   // busy: next time
     var info = S.getPref('backup') || {};
     var now = Date.now();
     var since = info.last || Math.min.apply(null, data.courses.map(function (c) { return c.createdAt || now; }));
@@ -4168,7 +4253,7 @@
     if (info.nudged && now - info.nudged < 7 * 86400000) return;
     info.nudged = now;
     S.setPref('backup', info);
-    showToast(info.last ? 'A month since your last backup.' : 'Your grades only live on this phone.', { action: 'Back up', onAction: backupSheet, duration: 6000 });
+    showPill('share', 'Back up', info.last ? 'A month since your last backup.' : 'Your grades only live on this phone.', backupSheet, 6000);
   }
 
   // ================================================================
@@ -4270,7 +4355,9 @@
     setup.grading = g;
     var key = JSON.stringify(g);
     if (key === setup.basis) return;
+    var aPlusOnly = g.preset === 'us' && JSON.parse(setup.basis).preset === 'us';
     setup.basis = key;
+    if (aPlusOnly) { capGoals(setup, g); return; }
     setup.passing = usualPass(g);
     var dt = defaultTargets(g);
     setup.tiers.forEach(function (t) { if (isNum(dt[t.id])) t.target = dt[t.id]; });
@@ -4365,7 +4452,7 @@
       startWhatIf();
       var top = ui.stack[ui.stack.length - 1];
       if (top && top.type === 'whatif') { renderWhatIf(top.el, backLabelFor(ui.stack.length - 1)); react(top.el); }
-      showToast('Back to your expected grades.');
+      showToast('check', 'All reset', 'Back to your expected grades.');
     },
     'add-term': function () { termSheet(null); },
     'edit-term': function (el) { termSheet(termById(el.dataset.id)); },
@@ -4375,7 +4462,7 @@
       courseSheet(null, el.dataset.term);
     },
     'quick-add': function () {
-      if (!data.terms.length) { termSheet(null); showToast('Add a term first, then its courses.'); return; }
+      if (!data.terms.length) { termSheet(null); showToast('terms', 'Term first', 'Add a term first, then its courses.'); return; }
       courseSheet(null);
     },
     'edit-course': function () { var c = currentCourse(); if (c) courseSheet(c); },
@@ -4480,6 +4567,7 @@
   };
 
   var SEGS = {
+    'gs-aplus-gpa': function (v) { if (setup) { setAPlus($('setup'), setup.draft, null, +v); setupSystem(draftGrading(setup.draft).grading); } },
     theme: function (v) { setThemePref(v); },
     lang: function (v) {
       if (v === I.getLang()) return;
@@ -4500,6 +4588,7 @@
     }
   };
   var SWITCHES = {
+    'gs-aplus': function (on) { if (setup) { setAPlus($('setup'), setup.draft, on); setupSystem(draftGrading(setup.draft).grading); } },
     'course-done': function (on) {
       var c = currentCourse(); if (!c) return;
       c.done = on;
@@ -4551,41 +4640,51 @@
   // Toast, appearance, text size
   // ================================================================
 
+  // Small popups, all the same pill in the same place: an icon and one to three words.
+  // Solid red ones are buttons (Undo, Back up). Light ones only say something (Saved), and
+  // taps go through them. The whole sentence is only said to VoiceOver.
   var toastTimer = null;
-  function showToast(text, opts) {
-    opts = opts || {};
-    var t = $('toast'), a = $('toastAction');
+  function springIn(box, sayIn, said) {
+    // One already there springs in again for the new one.
+    sayIn.textContent = '';
+    box.classList.remove('hidden', 'is-open');
+    box.classList.add('is-reset');
+    void box.offsetWidth;
+    sayIn.textContent = said;
+    box.classList.remove('is-reset');
+    box.classList.add('is-open');
+  }
+  function symbol(box, id) { box.querySelector('use').setAttribute('href', '#sym-' + id); }
+  function showToast(sym, text, said, ms) {
+    if (saveFailed() && sym !== 'alert') return;
+    var t = $('toast');
     hideImpact();
     hideUndo();
+    symbol(t, sym);
     $('toastText').textContent = text;
-    a.classList.toggle('hidden', !opts.action);
-    if (opts.action) { a.textContent = opts.action; a.onclick = function () { hideToast(); opts.onAction(); }; }
-    t.classList.remove('hidden');
-    void t.offsetWidth;
-    t.classList.add('is-open');
+    springIn(t, $('toastSaid'), said || text);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(hideToast, opts.duration || 2600);
+    toastTimer = setTimeout(hideToast, ms || 2600);
   }
+  // Something went wrong: a few more words, about what to do, and longer to read them.
+  function showError(text, said) { showToast('alert', text, said, 6000); }
   function hideToast() { var t = $('toast'); t.classList.remove('is-open'); setTimeout(function () { if (!t.classList.contains('is-open')) t.classList.add('hidden'); }, 300); }
 
-  // Undo is just its button. What it brings back is only said to VoiceOver.
+  // The red one: a button.
   var undoTimer = null;
-  function showUndo(said, onUndo) {
+  function showPill(sym, label, said, onTap, ms) {
+    if (saveFailed()) return;
     var u = $('undo');
     hideImpact();
     hideToast();
-    $('undoSaid').textContent = '';
-    $('undoBtn').onclick = function () { hideUndo(); onUndo(); };
-    // One already there (two things deleted in a row) springs in again for the new one.
-    u.classList.remove('hidden', 'is-open');
-    u.classList.add('is-reset');
-    void u.offsetWidth;
-    $('undoSaid').textContent = said;
-    u.classList.remove('is-reset');
-    u.classList.add('is-open');
+    symbol(u, sym);
+    $('undoLabel').textContent = label;
+    $('undoBtn').onclick = function () { hideUndo(); onTap(); };
+    springIn(u, $('undoSaid'), said);
     clearTimeout(undoTimer);
-    undoTimer = setTimeout(hideUndo, 4000);
+    undoTimer = setTimeout(hideUndo, ms);
   }
+  function showUndo(said, onUndo) { showPill('undo', 'Undo', said, onUndo, 4000); }
   function hideUndo() {
     var u = $('undo');
     clearTimeout(undoTimer);
@@ -4647,7 +4746,7 @@
   requestAnimationFrame(moveTabLens);
   if (!data.onboarded) showSetup();
   else { persistAsked = true; S.requestPersistence(); }
-  setTimeout(maybeNudgeBackup, 1600);
+  setTimeout(function () { maybeNudgeBackup(0); }, 1600);
 
   // For a sync layer (the iPhone app's iCloud sync): replaces the data with a newer copy
   // from another device and redraws. Returns false while a sheet is open, so nothing
