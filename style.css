@@ -1265,3 +1265,11 @@ button.proj:active { transform: scale(0.97); transition-duration: var(--press-in
   .sheet-actions:not(.sheet-extra)::after { height: var(--under, 1.25rem); }
 }
 .nowrap { white-space: nowrap; }
+
+/* Send feedback: the address, big, with Copy and Email under it */
+.fb-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.5rem; padding: 0.6rem 0 0.2rem; }
+.fb-head h2 { margin: 0.2rem 0 0; }
+.fb-ico { width: 56px; height: 56px; border-radius: 15px; }
+.fb-ico svg { width: 30px; height: 30px; }
+.fb-to { margin: 0; font-size: 1.05rem; font-weight: 550; color: var(--ink-soft); user-select: text; -webkit-user-select: text; word-break: break-all; }
+a.btn { text-decoration: none; }

@@ -74,11 +74,13 @@
   var persistAsked = false;
 
   // label: what just changed ("Exam 3 · 9.2"), for the moment that shows its effect.
-  function commit(label) {
+  // kind: 'grade' (a grade during the term) or 'final' (an official final), for goodNews().
+  function commit(label, kind) {
     persist();
     var before = lastSnap;
     renderAll();
     if (before) showImpact(before, lastSnap, label);
+    if (kind && isGoodNews(kind, before, lastSnap)) tellGoodNews(kind);
   }
 
   // ================================================================
@@ -180,9 +182,11 @@
     var s = G.summarize(data), per = {};
     data.courses.forEach(function (c) {
       var r = result(c), fin = isFinal(c);
-      per[c.id] = { name: c.name, raw: r.raw, fin: fin ? r.final : r.expectedFinal, done: fin, counts: c.counts };
+      per[c.id] = { name: c.name, raw: r.raw, fin: fin ? r.final : r.expectedFinal, done: fin, counts: c.counts,
+        risk: !fin && G.atRisk(c, r, data.settings.passingGrade) };
     });
-    return { official: s.official, projected: s.projected, per: per };
+    return { official: s.official, projected: s.projected, per: per,
+      tiers: s.tiers.map(function (t) { return { id: t.id, status: t.status }; }) };
   }
   function differs(a, b) { return isNum(a) !== isNum(b) || (isNum(a) && Math.abs(a - b) > 1e-9); }
 
@@ -230,6 +234,43 @@
     setTimeout(function () { if (!box.classList.contains('is-open')) box.classList.add('hidden'); }, 320);
   }
   $('impact').addEventListener('click', hideImpact);
+
+  // ---------- good news ----------
+  // Only right after real good news, the iPhone app may ask for an App Store rating
+  // (native/review.js decides if and when; the website ignores this). Good news is:
+  // a goal moves up to On track or Secured, or new finals raise your average. Never when
+  // anything went down, a new final is below passing, or a course is at risk.
+  var TIER_RANK = { none: -1, out: 0, reachable: 1, track: 2, secured: 3 };
+  function isGoodNews(kind, a, b) {
+    if (!a || !b || saveFailed()) return false;
+    var pass = data.settings.passingGrade, was = {}, up = false, id, i;
+    if (a.tiers.length !== b.tiers.length) return false;
+    a.tiers.forEach(function (t) { was[t.id] = t.status; });
+    for (i = 0; i < b.tiers.length; i++) {
+      var r0 = TIER_RANK[was[b.tiers[i].id]], r1 = TIER_RANK[b.tiers[i].status];
+      if (r0 == null || r1 == null) return false;
+      if (r1 < r0) return false;
+      if (r1 > r0 && r1 >= TIER_RANK.track) up = true;
+    }
+    for (id in b.per) {
+      var x = a.per[id], y = b.per[id];
+      if (y.risk) return false;
+      if (!x) return false;
+      if (isNum(x.fin) && isNum(y.fin) && y.fin < x.fin - 1e-9) return false;
+      if (isNum(x.raw) && isNum(y.raw) && y.raw < x.raw - 1e-9) return false;
+      if (y.done && !x.done && isNum(y.fin) && isNum(pass) && y.fin < pass - 1e-9) return false;
+    }
+    for (id in a.per) if (!b.per[id]) return false;
+    if (isNum(a.official) && isNum(b.official) && b.official < a.official - 1e-9) return false;
+    if (isNum(a.projected) && isNum(b.projected) && b.projected < a.projected - 1e-9) return false;
+    // Finals: the average you see goes up (a change hidden by the two decimals doesn't count).
+    var avgUp = kind !== 'grade' && isNum(a.official) && isNum(b.official) &&
+      b.official > a.official + 1e-9 && G.fmtAvg(b.official) !== G.fmtAvg(a.official);
+    return up || avgUp;
+  }
+  function tellGoodNews(kind) {
+    try { document.dispatchEvent(new CustomEvent('aceit:goodnews', { detail: { kind: kind } })); } catch (e) {}
+  }
 
   // ---------- data access ----------
 
@@ -1524,7 +1565,11 @@
     var d = dayDiff(key);
     if (d === 0) return 'Today';
     if (d === 1) return 'Tomorrow';
-    if (d > 1 && d < 7) { var p = key.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString(dateLocale(), { weekday: 'long' }); }
+    if (d > 1 && d < 7) {
+      var p = key.split('-');
+      var w = new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString(dateLocale(), { weekday: 'long' });
+      return w.charAt(0).toUpperCase() + w.slice(1); // Spanish writes "miércoles"; it sits next to "Mañana"
+    }
     return formatDate(key) + (d > 0 && d <= 45 ? ' · in ' + d + ' days' : '');
   }
 
@@ -1710,7 +1755,7 @@
       inp.blur();
       closeTaskMenu();
       var label = it.name + ' · ' + scoreLabel(p);
-      slideRows(it.id, function () { commit(label); });
+      slideRows(it.id, function () { commit(label, 'grade'); });
     }
     inp.addEventListener('input', function () {
       var p = G.parseScore(inp.value);
@@ -2824,9 +2869,9 @@
     var h = '<section class="hero hero-whatif"><div class="hero-label">' + (SY().gpa ? (s.future > 0 ? 'What-if GPA, whole degree' : 'What-if cumulative GPA') : (s.future > 0 ? 'What-if average, whole degree' : 'What-if cumulative')) + '</div>' +
       '<div class="hero-value">' + avgHTML('wi', value) + '</div>';
     if (isNum(before) && isNum(value)) {
-      var d = Math.round((value - before) * 100) / 100;
-      var dd = SY().isMx || SY().gpa ? 2 : Math.max(1, SY().dec);
-      if (!SY().isMx && !SY().gpa) d = Math.round(SY().range * d / 10 * Math.pow(10, dd)) / Math.pow(10, dd);
+      // The difference between the two numbers on screen (both already cut), so it always adds up.
+      var shown = G.fmtAvg(value), dd = (shown.split('.')[1] || '').length;
+      var d = parseFloat(shown) - parseFloat(G.fmtAvg(before));
       var dTxt = Math.abs(d) < 0.5 / Math.pow(10, dd) ? 'same as now' : (d > 0 ? '+' : '−') + Math.abs(d).toFixed(dd) + ' vs now';
       h += '<div class="hero-sub">Now (projected): ' + G.fmtAvg(before) + ' · <b>' + dTxt + '</b></div>';
     }
@@ -2934,6 +2979,8 @@
       settingsRow('open-backup', 'Backup and restore', backupAgeLabel(), 'share') +
       '<div class="settings-row" style="cursor:default"><span class="row-main"><b>Storage</b><small id="persistStatus">Checking…</small></span></div>' +
       '</section>';
+    // The app adds "Rate the app" above it (native/review.js).
+    h += '<section class="card card-flush" id="feedbackCard">' + quietRow('send-feedback', 'Send feedback', 'mail') + '</section>';
     h += '<div class="danger-zone"><button class="text-btn text-btn-danger" data-act="erase-all">Erase all data</button></div>';
     h += '<div class="about">' + APP_ICON + '<p><b>Ace Compass</b> keeps your grades on this iPhone only. No account, no cloud.</p>' +
       '<p class="about-version">Version ' + APP_VERSION + ' · data format ' + S.SCHEMA_VERSION + '</p></div>';
@@ -2942,6 +2989,55 @@
       var node = $('persistStatus');
       if (!node) return;
       node.textContent = p === true ? 'Protected: the browser won’t clear it to save space.' : p === false ? 'Not protected yet. Add Ace Compass to your Home Screen to keep it safe.' : 'Saved on this device.';
+    });
+  }
+
+  // An icon and a few words, nothing under them.
+  function quietRow(act, title, ico) {
+    return '<button class="settings-row" data-act="' + act + '"><span class="settings-ico">' + icon(ico) + '</span>' +
+      '<span class="row-main"><b>' + esc(title) + '</b></span>' + icon('chev', 'row-chev') + '</button>';
+  }
+
+  // ---------- send feedback ----------
+  // An email to the app's address with only the version and the kind of device: never a grade,
+  // a course or a name. The iPhone app opens Mail itself (native/review.js sets AceFeedback) and
+  // comes here only when there's no mail app; the website always shows this sheet.
+  var FEEDBACK_TO = 'acecompass.app@gmail.com';
+  function webDevice() {
+    var ua = navigator.userAgent || '';
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+    if (/iPhone|iPod/.test(ua)) return 'iPhone';
+    if (/Android/.test(ua)) return 'Android';
+    if (/Macintosh/.test(ua)) return 'Mac';
+    if (/Windows/.test(ua)) return 'Windows';
+    if (/CrOS/.test(ua)) return 'Chromebook';
+    if (/Linux/.test(ua)) return 'Linux';
+    return '';
+  }
+  function feedbackMailto() {
+    var body = '\n\n\n—\nAce Compass ' + I.tr('website') + ' ' + APP_VERSION + (webDevice() ? '\n' + webDevice() : '');
+    return 'mailto:' + FEEDBACK_TO + '?subject=' + encodeURIComponent(I.tr('Ace Compass feedback')) + '&body=' + encodeURIComponent(body);
+  }
+  function sendFeedback() {
+    if (window.AceFeedback) {
+      window.AceFeedback().then(function (opened) { if (!opened) feedbackSheet(false); }, function () { feedbackSheet(false); });
+      return;
+    }
+    feedbackSheet(true);
+  }
+  function feedbackSheet(canEmail) {
+    openSheet('<div class="fb-head"><span class="settings-ico fb-ico">' + icon('mail') + '</span><h2>Send feedback</h2>' +
+      '<p class="fb-to" translate="no">' + FEEDBACK_TO + '</p></div>' +
+      '<div class="sheet-actions"><button class="btn" data-act="copy">' + icon('copy') + 'Copy</button>' +
+      (canEmail ? '<a class="btn btn-primary fb-email" href="' + esc(feedbackMailto()) + '">' + icon('mail') + 'Email</a>' : '') + '</div>', function (bd) {
+      bd._acts.copy = function () {
+        var done = function () { closeSheet(bd); showToast('copy', 'Copied', 'Email address copied.'); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(FEEDBACK_TO).then(done, function () { if (fallbackCopy(FEEDBACK_TO)) done(); });
+        else if (fallbackCopy(FEEDBACK_TO)) done();
+      };
+      // The link opens the mail app by itself; the sheet just steps out of the way.
+      var mail = q(bd, '.fb-email');
+      if (mail) mail.addEventListener('click', function () { setTimeout(function () { closeSheet(bd); }, 300); });
     });
   }
 
@@ -3887,7 +3983,7 @@
         if (found && newCat !== found.cat) found.cat.items = found.cat.items.filter(function (x) { return x !== target; });
         if (!found || newCat !== found.cat) newCat.items.push(target);
         closeSheet(bd);
-        commit(name + ' · ' + (status === 'pending' ? 'pending' : itemGradeTxt(target)));
+        commit(name + ' · ' + (status === 'pending' ? 'pending' : itemGradeTxt(target)), status === 'graded' ? 'grade' : null);
         if (another) setTimeout(function () { itemSheet(c, null, newCat.id); }, 200);
       }
       bd._acts.save = function () { save(false); };
@@ -3981,18 +4077,20 @@
         });
         if (bad) { setErr(bd, SY().isMx ? 'Finals go from 0 to 10.' : 'Finals go from ' + scaleText() + '.'); return; }
         if (!picks.length) { setErr(bd, 'Type at least one final grade, or tap Cancel.'); return; }
-        var before = G.summarize(data);
+        var before = G.summarize(data), snap = lastSnap;
         picks.forEach(function (p) { p.c.posted = p.v; p.c.done = true; });
         persist();
         closeSheet(bd);
         renderAll();
-        setTimeout(function () { finalsSummary(t, before, picks.length); }, 260);
+        var good = isGoodNews('finals', snap, lastSnap);
+        setTimeout(function () { finalsSummary(t, before, picks.length, good); }, 260);
       };
     });
   }
 
   // What the new finals did: the term, your cumulative, and each goal.
-  function finalsSummary(t, before, saved) {
+  // good: the finals were good news; it's told once you close this summary, not while it's open.
+  function finalsSummary(t, before, saved, good) {
     var after = G.summarize(data);
     var cs = coursesOf(t.id);
     var left = cs.filter(function (c) { return !isFinal(c); }).length;
@@ -4018,7 +4116,11 @@
       }).join('') + '</div>';
     }
     h += '<div class="sheet-actions"><button class="btn btn-primary" data-act="done">Done</button></div>';
-    openSheet(h, function (bd) { bd._acts.done = function () { closeSheet(bd); }; });
+    openSheet(h, function (bd) {
+      function close() { closeSheet(bd); if (good) { good = false; tellGoodNews('finals'); } }
+      bd._acts.done = close;
+      bd.addEventListener('click', function (e) { if (e.target === bd) close(); });
+    });
   }
 
   // ---------- course adjustments, expected, posted ----------
@@ -4493,7 +4595,7 @@
     'edit-posted': function () {
       var c = currentCourse(); if (!c) return;
       numberSheet({ title: 'Official final grade', text: 'Once the school posts the grade, enter it here (as posted, e.g. ' + postedExamples() + '). It replaces the calculation and marks the course finished.', value: c.posted, min: 0, max: 10, kind: 'grade', allowEmpty: true, clearLabel: 'Remove',
-        onSave: function (v) { c.posted = v; if (v !== null) c.done = true; commit(v !== null ? 'Official grade · ' + postedTxt(c) : 'Official grade removed'); } });
+        onSave: function (v) { c.posted = v; if (v !== null) c.done = true; commit(v !== null ? 'Official grade · ' + postedTxt(c) : 'Official grade removed', v !== null ? 'final' : null); } });
     },
     'edit-credits': function () {
       var c = currentCourse(); if (!c) return;
@@ -4523,6 +4625,7 @@
         onSave: function (v) { data.settings.futureAssumed = v; commit(); } });
     },
     'open-backup': backupSheet,
+    'send-feedback': sendFeedback,
     'erase-all': function () {
       confirmSheet('Erase all data?', 'Every term, course and grade on this phone is deleted. Save a backup first if you might want it back.', 'Erase', function () {
         S.erase();

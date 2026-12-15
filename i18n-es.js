@@ -683,4 +683,13 @@
     [R('The rounded final changes: {G} with the best guess, {G} with the alternative\\.'), 'La final redondeada cambia: $1 con la mejor estimación, $2 con la alternativa.'],
     [R('The rounded final is {G} now, {G} with option B\\.'), 'La final redondeada es $1 ahora y $2 con la opción B.']
   ].reverse().forEach(function (p) { I.ES_PATTERNS.unshift(p); });
+
+  // ---------- 1.1.3: send feedback ----------
+  I.add({
+    'Send feedback': 'Enviar comentarios',
+    'Copy': 'Copiar', 'Email': 'Correo',
+    'Email address copied.': 'Correo copiado.',
+    'website': 'sitio web',
+    'Ace Compass feedback': 'Comentarios sobre Ace Compass'
+  });
 })(typeof I18N !== 'undefined' ? I18N : (typeof module === 'object' ? require('./i18n.js') : null));
