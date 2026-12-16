@@ -60,7 +60,7 @@
       'Cada calificación supone que lo demás pendiente sale con tu promedio actual.',
     'Tap the circle once you’ve done something. It stays as Pending grade until you enter the grade.':
       'Toca el círculo cuando ya hayas hecho algo. Queda como Calificación pendiente hasta que captures la calificación.',
-    'Hold a task to enter its grade.': 'Mantén presionada una tarea para capturar su calificación.',
+    'Hold any row for quick actions.': 'Mantén presionada una fila para ver acciones rápidas.',
     'Enter grade': 'Capturar calificación', 'Type the grade first.': 'Escribe primero la calificación.',
     'Use 0 to 10, or points like 17/20.': 'Usa de 0 a 10, o puntos como 17/20.',
     'Today': 'Hoy', 'Tomorrow': 'Mañana', 'Yesterday': 'Ayer',
@@ -217,8 +217,7 @@
 
     // ---------- settings ----------
     'Appearance': 'Apariencia', 'Language': 'Idioma',
-    'Automatic · follows your iPhone.': 'Automático · sigue a tu iPhone.', 'Light · this app stays light.': 'Claro · la app se queda clara.',
-    'Dark · this app stays dark.': 'Oscuro · la app se queda oscura.',
+    'Follows your iPhone.': 'Sigue a tu iPhone.', 'Always light.': 'Siempre claro.', 'Always dark.': 'Siempre oscuro.',
     'Degree': 'Carrera', 'Total courses in degree': 'Total de materias de la carrera',
     'Not set · optional, for whole-degree predictions': 'Sin definir · opcional, para predecir toda la carrera',
     'Future courses assumed at': 'Materias futuras se suponen en', 'Default rounding': 'Redondeo predeterminado', 'For new courses': 'Para materias nuevas',
@@ -355,8 +354,8 @@
   P(/^Remove category (\d+)$/, 'Quitar categoría $1');
   P(/^Done: (.+)$/, function (m, a) { return 'Hecha: ' + a; });
   P(/^Not done yet: (.+)$/, function (m, a) { return 'Aún no: ' + a; });
-  P(/^(.+) · pending grade$/, function (m, a) { return a + ' · calificación pendiente'; });
-  P(/^(.+) · not done yet$/, function (m, a) { return a + ' · aún no'; });
+  P(/^(.+), pending grade$/, function (m, a) { return a + ', calificación pendiente'; });
+  P(/^(.+), not done yet$/, function (m, a) { return a + ', aún no'; });
   P(/^(.+) · pending$/, function (m, a) { return a + ' · pendiente'; });
   P(/^(.+) removed$/, function (m, a) { return a + ' quitado'; });
   P(/^Official grade · ([\d.]+)$/, 'Calificación oficial · $1');
@@ -526,11 +525,11 @@
     [/^(\d+) left$/, 'Te quedan $1'],
     [/^Over the limit by (\d+)$/, 'Te pasaste por $1'],
     [/^(\d+) with an? ([\d.]+)$/, '$1 con $2'],
-    [/^Absence added · (\d+) of (\d+)$/, 'Falta agregada · $1 de $2'],
-    [/^Absence added · (\d+) so far$/, 'Falta agregada · $1 hasta ahora'],
+    [/^Absence added, (\d+) of (\d+)$/, 'Falta agregada, $1 de $2'],
+    [/^Absence added, (\d+) so far$/, 'Falta agregada, $1 hasta ahora'],
     [/^(\d+) grades?, oldest to newest$/, function (m, n) { return n + ' ' + (n === '1' ? 'calificación' : 'calificaciones') + ', de la más vieja a la más nueva'; }],
     [/^Term average · (\d+) courses?$/, function (m, n) { return 'Promedio del periodo · ' + n + ' ' + (n === '1' ? 'materia' : 'materias'); }],
-    [/^(.+) · done$/, function (m, a) { return a + ' · hecho'; }],
+    [/^(.+), done$/, function (m, a) { return a + ', hecho'; }],
     [/^(Expected|Final|Projected|Cumulative) stays$/, function (m, w) { return { Expected: 'Esperada', Final: 'Final', Projected: 'Proyectado', Cumulative: 'Acumulado' }[w] + ' igual'; }],
     [/^Category for (.+)$/, 'Categoría para $1'],
     [/^Remove category (\d+)$/, 'Quitar categoría $1'],
@@ -692,4 +691,35 @@
     'website': 'sitio web',
     'Ace Compass feedback': 'Comentarios sobre Ace Compass'
   });
+
+  // ---------- 1.1.4: press-and-hold menus ----------
+  I.add({
+    'Open': 'Abrir', 'Not done yet': 'Aún no', 'Move earlier': 'Mover antes', 'Move later': 'Mover después'
+  });
+  [
+    [/^(.+) deleted$/, 'Se eliminó $1'],
+    [/^Version (\d[\d.]*)$/, 'Versión $1']
+  ].reverse().forEach(function (p) { I.ES_PATTERNS.unshift(p); });
+})(typeof I18N !== 'undefined' ? I18N : (typeof module === 'object' ? require('./i18n.js') : null));
+
+// ---------- 1.1.4: icons, numbers and pills instead of " · " ----------
+(function (I) {
+  if (!I || !I.add) return;
+  function pl(n, one, many) { return +n === 1 ? one : many; }
+  I.add({
+    'now': 'ahora', 'up': 'sube', 'down': 'baja', 'custom weight': 'peso personalizado',
+    ', unconfirmed': ', sin confirmar', ', your Goal': ', tu Meta', 'over 100%': 'más de 100%',
+    'Projected': 'Proyectado', 'pending': 'pendiente',
+    'No date': 'Sin fecha', 'When': 'Cuándo', 'Weight': 'Peso', 'Choose a date': 'Elegir una fecha',
+    'owed points': 'puntos que te deben', 'estimate': 'estimación', 'not counted': 'no cuenta'
+  });
+  I.ES_PATTERNS.unshift(
+    [/^(\d+) finished$/, function (m, n) { return n + ' ' + pl(n, 'terminada', 'terminadas'); }],
+    [/^(\d+) in progress$/, '$1 en curso'],
+    [/^Total ([\d.]+)%$/, 'Total $1%'],
+    [/^([\d.]+)% left$/, 'falta $1%'],
+    [/^Projected ([\d.]+)$/, 'Proyectado $1'],
+    [/^Can finish ([\d.]+)–([\d.]+)$/, 'Puedes terminar entre $1 y $2'],
+    [/^(\d+) items? pending$/, function (m, n) { return n + ' ' + pl(n, 'pendiente', 'pendientes'); }]
+  );
 })(typeof I18N !== 'undefined' ? I18N : (typeof module === 'object' ? require('./i18n.js') : null));

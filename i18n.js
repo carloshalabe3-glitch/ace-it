@@ -58,6 +58,15 @@
       var tp = parts.map(function (x) { return tr(x); });
       if (tp.join(' · ') !== core) out = tp.join(' · ');
     }
+    // Tips with one fact per line, and screen-reader pieces that end in a comma ("5 courses,").
+    if (out == null && core.indexOf('\n') > 0) {
+      var lines = core.split('\n').map(function (x) { return tr(x); });
+      if (lines.join('\n') !== core) out = lines.join('\n');
+    }
+    if (out == null && /,$/.test(core) && core.length > 1) {
+      var t1 = tr(core.slice(0, -1));
+      if (t1 !== core.slice(0, -1)) out = t1 + ',';
+    }
     if (out == null) return s;
     var lead = s.match(/^\s*/)[0], tail = s.match(/\s*$/)[0];
     return lead + out + tail;

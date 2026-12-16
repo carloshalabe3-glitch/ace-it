@@ -3,7 +3,9 @@
 
   var G = window.Grades;
   var S = window.Store;
-  var APP_VERSION = '1.2';
+  // The App Store version, the one place it's written for the website: bump it with every
+  // release (ace-it-ios tests check it matches the app). The app shows its own real version.
+  var APP_VERSION = '1.1.4';
 
   var data = S.load();
   G.setSystem(data.grading);
@@ -73,7 +75,7 @@
   }
   var persistAsked = false;
 
-  // label: what just changed ("Exam 3 · 9.2"), for the moment that shows its effect.
+  // label: what just changed ("Exam 3", or ["Exam 3", "9.2"]: a name and a value), for the moment that shows its effect.
   // kind: 'grade' (a grade during the term) or 'final' (an official final), for goodNews().
   function commit(label, kind) {
     persist();
@@ -218,8 +220,10 @@
     else if (isNum(b.projected)) cells += impactCell('Projected', a.projected, b.projected, G.fmtAvg);
     if (!cells) return;
     var title = label || (one ? (one.now || one.was).name : 'Updated');
+    var tag = '';
+    if (Array.isArray(title)) { tag = title[1] == null ? '' : '<span class="im-tag num">' + esc(title[1]) + '</span>'; title = title[0]; }
     var box = $('impact');
-    box.innerHTML = '<div class="im-title"><span>' + esc(title) + '</span></div><div class="im-cells">' + cells + '</div>';
+    box.innerHTML = '<div class="im-title"><span>' + esc(title) + '</span>' + tag + '</div><div class="im-cells">' + cells + '</div>';
     hideToast();
     box.classList.remove('hidden', 'is-open');
     void box.offsetWidth;
@@ -328,7 +332,7 @@
   function postedTxt(c) {
     if (SY().isMx) return G.fmtNum(c.posted, 4);
     var t = sc(c.posted, 4) + G.unitOf();
-    return SY().letters ? t + ' · ' + finTxt(G.roundFinal(c.posted, thr(c))) : t;
+    return SY().letters ? t + ' (' + finTxt(G.roundFinal(c.posted, thr(c))) + ')' : t;
   }
   function postedExamples() {
     var s = SY();
@@ -589,11 +593,11 @@
       '<p class="field-hint">One per line: the letter, its lowest grade, and its grade points if your school has a GPA.</p></div>' +
       '<div class="field-inline"><span>Credits for each course</span>' + switchHTML('gs-credits', d.credits) + '</div></div>';
   }
-  // A passing grade in a system's own terms: "6", "60% · D−", "4".
+  // A passing grade in a system's own terms: "6", "60% (D−)", "4".
   function passTxt(p) {
     if (SY().isMx) return G.fmtNum(p);
     var L = G.letterOf(p);
-    return sc(p, 4) + G.unitOf() + (L ? '\u00a0·\u00a0' + L.l : '');   // kept on one line
+    return sc(p, 4) + G.unitOf() + (L ? '\u00a0(' + L.l + ')' : '');   // kept on one line
   }
   // Reads a passing grade typed in a system: inside units, or null.
   function readPass(text) {
@@ -770,6 +774,10 @@
     void mark.getBoundingClientRect();
     mark.classList.add('is-twinkle');
   }
+  // An icon and a number; VoiceOver hears the words instead ("5 courses").
+  function statHTML(ico, shown, said) {
+    return '<span class="stat">' + icon(ico) + '<span aria-hidden="true">' + esc(shown) + '</span><span class="sr-only">' + esc(said) + ', </span></span>';
+  }
   function chip(text, kind) { return '<span class="chip ' + (kind ? 'chip-' + kind : '') + '">' + esc(text) + '</span>'; }
 
   function segHTML(name, options, current) {
@@ -845,10 +853,16 @@
     var subParts = [];
     if (sub) subParts.push('<span>' + esc(sub) + '</span>');
     var chips = courseChips(c, r);
-    return '<button class="row row-course" data-act="open-course" data-id="' + c.id + '" data-morph-id="c:' + c.id + '">' +
+    return '<button class="row row-course" data-hold="course" data-act="open-course" data-id="' + c.id + '" data-morph-id="c:' + c.id + '">' +
       '<span class="row-main"><span class="row-title" translate="no">' + nameWithNoteHTML(c) + '</span>' +
       ((subParts.length || chips) ? '<span class="row-sub">' + subParts.join('') + chips + '</span>' : '') + '</span>' +
       '<span class="row-end">' + right + icon('chev', 'row-chev') + '</span></button>';
+  }
+
+  // "Ana López" -> "AL", for the professor's round avatar.
+  function initials(name) {
+    var w = String(name).replace(/^(dr|dra|mtro|mtra|lic|ing|prof)\.?\s+/i, '').split(/\s+/).filter(Boolean);
+    return ((w[0] || '').charAt(0) + (w.length > 1 ? w[w.length - 1].charAt(0) : '')).toUpperCase();
   }
 
   function emptyHTML(glyph, title, text, btnLabel, act) {
@@ -860,9 +874,9 @@
     return '<header class="topbar topbar-sub topbar-root"><span></span><div class="topbar-title">' + esc(title) + '</div><div class="topbar-actions">' + (actions || '') + '</div></header>' +
       '<div class="large-title' + (mark ? ' brand' : '') + '">' + (mark || '') + '<h1>' + esc(title) + '</h1></div>';
   }
-  function subbarHTML(backLabel, title, rightHTML) {
+  function subbarHTML(backLabel, title, rightHTML, titleHTML) {
     return '<header class="topbar topbar-sub"><button class="back-btn" data-act="back" aria-label="Back to ' + esc(backLabel) + '"><svg><use href="#sym-back"/></svg><span>' + esc(backLabel) + '</span></button>' +
-      '<div class="topbar-title">' + esc(title) + '</div>' + (rightHTML || '<span></span>') + '</header>';
+      '<div class="topbar-title">' + (titleHTML || esc(title)) + '</div>' + (rightHTML || '<span></span>') + '</header>';
   }
 
   // ================================================================
@@ -1386,6 +1400,17 @@
     none: { label: 'No courses yet', kind: '' }
   };
 
+  // The red card's badges: courses finished (check) and in progress (clock), and a thin line
+  // under them that fills to the share of the degree already finished.
+  function heroBadgesHTML(s) {
+    var done = s.officialCount || 0, open = s.inProgress || 0, all = done + open + (s.future || 0);
+    var b = (done ? '<span class="hero-badge">' + icon('check') + '<span>' + done + ' finished</span></span>' : '') +
+      (open ? '<span class="hero-badge">' + icon('clock') + '<span>' + open + ' in progress</span></span>' : '');
+    if (!b) return '';
+    var line = done && all ? '<div class="hero-line" aria-hidden="true"><i style="--p:' + (done / all * 100).toFixed(1) + '%"></i></div>' : '';
+    return '<div class="hero-badges">' + b + '</div>' + line;
+  }
+
   function renderOverview(el) {
     var s = G.summarize(data);
     var addBtn = '<button class="icon-btn icon-btn-primary" data-act="quick-add" aria-label="Add a course"><svg><use href="#sym-plus"/></svg></button>';
@@ -1401,14 +1426,14 @@
     h += '<section class="hero">';
     if (s.official != null) {
       h += '<div class="hero-label">' + (SY().gpa ? 'Cumulative GPA' : 'Cumulative average') + '</div><div class="hero-value">' + avgHTML('cum', s.official) + '</div>' +
-        '<div class="hero-sub">Official · ' + plural(s.officialCount, 'finished course') + '</div>';
+        heroBadgesHTML(s);
       if (s.remaining > 0) {
         h += '<div class="hero-split"><div><div class="hero-label">Projected</div><div class="hero-small">' + avgHTML('proj', s.projected) + '</div></div>' +
           '<div><div class="hero-label">Possible range</div><div class="hero-small">' + (SY().isMx || SY().high || SY().gpa ? avgHTML('lo', s.worst) + '–' + avgHTML('hi', s.best) : avgHTML('hi', s.best) + '–' + avgHTML('lo', s.worst)) + '</div></div></div>';
       }
     } else if (s.projected != null) {
       h += '<div class="hero-label">' + (SY().gpa ? 'Projected GPA' : 'Projected average') + '</div><div class="hero-value">' + avgHTML('proj', s.projected) + '</div>' +
-        '<div class="hero-sub">No finished courses yet · ' + plural(s.inProgress, 'course') + ' in progress</div>';
+        heroBadgesHTML(s);
     } else {
       h += '<div class="hero-label">' + (SY().gpa ? 'Cumulative GPA' : 'Cumulative average') + '</div><div class="hero-empty">No grades yet</div>' +
         '<div class="hero-sub">' + (SY().gpa ? 'Add courses to a term to see your GPA here.' : 'Add courses to a term to see your average here.') + '</div>';
@@ -1465,9 +1490,9 @@
   }
   function ninesText(tier) {
     if (tier.ninesAffordable == null) return '';
-    if (tier.ninesAffordable === tier.remaining) return ' · all 9s ok';
-    if (tier.ninesAffordable === 0) return ' · all 10s';
-    return ' · ' + (tier.ninesAffordable === 1 ? 'one 9' : tier.ninesAffordable + ' nines') + ' ok';
+    var t = tier.ninesAffordable === tier.remaining ? 'all 9s ok' : tier.ninesAffordable === 0 ? 'all 10s'
+      : tier.ninesAffordable === 1 ? 'one 9 ok' : tier.ninesAffordable + ' nines ok';
+    return '<span class="need-pill">' + t + '</span>';
   }
 
   // whatIf: the sandbox's numbers, where every course in progress already has its tried final.
@@ -1500,10 +1525,10 @@
 
     var tipParts = [];
     if (now !== null) tipParts.push((whatIf ? 'What-if ' : 'Now ') + G.fmtAvg(now));
-    if (proj !== null) tipParts.push('projected ' + G.fmtAvg(proj));
-    if (s.remaining > 0 && isNum(s.worst) && isNum(s.best)) tipParts.push('can finish ' + (SY().isMx || SY().high || SY().gpa ? G.fmtAvg(s.worst) + '–' + G.fmtAvg(s.best) : G.fmtAvg(s.best) + '–' + G.fmtAvg(s.worst)));
+    if (proj !== null) tipParts.push('Projected ' + G.fmtAvg(proj));
+    if (s.remaining > 0 && isNum(s.worst) && isNum(s.best)) tipParts.push('Can finish ' + (SY().isMx || SY().high || SY().gpa ? G.fmtAvg(s.worst) + '–' + G.fmtAvg(s.best) : G.fmtAvg(s.best) + '–' + G.fmtAvg(s.worst)));
 
-    var h = '<div class="gauge chart' + (whatIf ? ' is-whatif' : '') + '"><div class="g-plot"' + (tipParts.length ? ' data-tip="' + esc(tipParts.join(' · ')) + '"' : '') + '><div class="g-track"></div>';
+    var h = '<div class="gauge chart' + (whatIf ? ' is-whatif' : '') + '"><div class="g-plot"' + (tipParts.length ? ' data-tip="' + esc(tipParts.join('\n')) + '"' : '') + '><div class="g-track"></div>';
     if (s.remaining > 0 && isNum(s.worst) && isNum(s.best)) {
       var bl = x(Math.max(lo, s.worst)), bw = +(x(s.best) - bl).toFixed(2);
       h += '<div class="g-band' + (s.worst < lo - 1e-9 ? ' is-cut' : '') + '" data-slide="band" data-l="' + bl + '" data-w="' + bw + '" style="left:' + bl + '%;width:' + bw + '%"></div>';
@@ -1513,7 +1538,7 @@
     if (now !== null) h += '<div class="g-dot g-now" data-slide="now" data-l="' + x(now) + '" style="left:' + x(now) + '%"><b class="g-val num"' + countAttr('g-now', now) + '>' + G.fmtAvg(now) + '</b></div>';
     h += '</div><div class="g-axis">';
     info.forEach(function (g) {
-      h += '<button type="button" class="g-lab" style="left:' + g.x + '%" data-state="goal:' + esc(g.tier.id) + '" data-s="' + g.kind + '" data-tip="' + esc(g.tier.name + ' ' + ptsTxt(g.tier.target) + ' · ' + g.label) + '">' +
+      h += '<button type="button" class="g-lab" style="left:' + g.x + '%" data-state="goal:' + esc(g.tier.id) + '" data-s="' + g.kind + '" data-tip="' + esc(g.tier.name + ' ' + ptsTxt(g.tier.target) + '\n' + g.label) + '">' +
         goalGlyph(g.kind, g.label) + '<b class="num">' + ptsTxt(g.tier.target) + '</b><small>' + esc(g.tier.name.split(' ')[0].slice(0, 10)) + '</small></button>';
     });
     if (!tiers.some(function (t) { return t.target > hi - hi * 0.025; })) h += '<span class="g-end num">' + (hi === 10 && SY().isMx ? '10' : ptsTxt(hi, 2)) + '</span>';
@@ -1527,7 +1552,7 @@
     }
     if (!s.denominator) h += '<p class="hint">Add courses to see where you stand.</p>';
     h += '<div class="sr-only"><table><caption>Goals</caption><tr><th>Goal</th><th>Target</th><th>Status</th><th>Needs</th></tr>' + info.map(function (g) {
-      return '<tr><td>' + esc(g.tier.name) + '</td><td>' + ptsTxt(g.tier.target) + '</td><td>' + g.label + '</td><td>' + (g.need ? g.need.replace(/<[^>]+>/g, '') : '–') + '</td></tr>';
+      return '<tr><td>' + esc(g.tier.name) + '</td><td>' + ptsTxt(g.tier.target) + '</td><td>' + g.label + '</td><td>' + (g.need ? g.need.replace(/<span class="need-pill">/, ', ').replace(/<[^>]+>/g, '') : '–') + '</td></tr>';
     }).join('') + '</table></div></div>';
     return h;
   }
@@ -1570,7 +1595,12 @@
       var w = new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString(dateLocale(), { weekday: 'long' });
       return w.charAt(0).toUpperCase() + w.slice(1); // Spanish writes "miércoles"; it sits next to "Mañana"
     }
-    return formatDate(key) + (d > 0 && d <= 45 ? ' · in ' + d + ' days' : '');
+    return formatDate(key);
+  }
+  // relDay as HTML: a far date gets a small pill with the days left.
+  function relDayHTML(key) {
+    var d = dayDiff(key);
+    return esc(relDay(key)) + (d >= 7 && d <= 45 ? '<span class="days-pill">in ' + d + ' days</span>' : '');
   }
 
   function pendingItemsIn(filterFn) {
@@ -1611,9 +1641,9 @@
     var when;
     if (done) when = it.date ? '<span>' + esc(formatDate(it.date)) + '</span>' : '';
     else if (e.dd < 0) when = '<span class="due-late">Was due ' + esc(formatDate(it.date)) + '</span>';
-    else when = '<span' + (e.dd <= 1 ? ' class="due-soon"' : '') + '>' + esc(relDay(it.date)) + '</span>';
+    else when = '<span' + (e.dd <= 1 ? ' class="due-soon"' : '') + '>' + relDayHTML(it.date) + '</span>';
     var end = done ? '<span class="chip chip-pg">Pending grade</span>' : upNeedHTML(c, it);
-    return '<div class="row up-row' + (done ? ' is-done' : '') + (ui.justChecked === it.id ? ' is-new' : '') + '" data-item="' + it.id + '" data-course="' + c.id + '">' +
+    return '<div class="row up-row' + (done ? ' is-done' : '') + (ui.justChecked === it.id ? ' is-new' : '') + '" data-hold="task" data-item="' + it.id + '" data-course="' + c.id + '">' +
       '<button class="up-check" data-act="toggle-done" data-course="' + c.id + '" data-item="' + it.id + '" role="checkbox" aria-checked="' + done + '" aria-label="' + (done ? 'Not done yet: ' : 'Done: ') + esc(it.name) + '">' + CHECK_SVG + '</button>' +
       '<button class="up-open" data-act="open-course" data-id="' + c.id + '" data-morph-id="u:' + it.id + '"><span class="row-main"><span class="row-title">' + esc(it.name) + '</span>' +
       '<span class="row-sub up-sub"><span>' + esc(c.name) + '</span>' + when + '</span></span>' +
@@ -1624,8 +1654,8 @@
   function upRemRowHTML(e) {
     var r = e.r, c = e.c;
     var when = '';
-    if (r.date) when = e.dd < 0 ? '<span class="due-late">Was due ' + esc(formatDate(r.date)) + '</span>' : '<span' + (e.dd <= 1 ? ' class="due-soon"' : '') + '>' + esc(relDay(r.date)) + '</span>';
-    return '<div class="row up-row up-rem" data-item="' + r.id + '" data-rem="' + r.id + '">' +
+    if (r.date) when = e.dd < 0 ? '<span class="due-late">Was due ' + esc(formatDate(r.date)) + '</span>' : '<span' + (e.dd <= 1 ? ' class="due-soon"' : '') + '>' + relDayHTML(r.date) + '</span>';
+    return '<div class="row up-row up-rem" data-hold="rem" data-item="' + r.id + '" data-rem="' + r.id + '">' +
       '<button class="up-check" data-act="rem-done" data-id="' + r.id + '" role="checkbox" aria-checked="false" aria-label="Done: ' + esc(r.text) + '">' + CHECK_SVG + '</button>' +
       '<button class="up-open" data-act="edit-rem" data-id="' + r.id + '"><span class="row-main"><span class="row-title">' + esc(r.text) + '</span>' +
       '<span class="row-sub up-sub">' + (c ? '<span>' + esc(c.name) + '</span>' : '<span class="up-rem-tag">' + icon('bell') + 'Reminder</span>') + when + '</span></span>' +
@@ -1654,10 +1684,15 @@
     });
   }
 
-  // ---------- hold a Coming up task: quick actions ----------
+  // ---------- press and hold: a small menu for the row ----------
+  // Coming up tasks and reminders, courses and terms. Holding a row (or right-clicking it, or the
+  // context-menu key / Shift-F10 on a focused row) blurs the rest, lifts the row and opens its
+  // menu under it (above it when there's no room). Every choice here also exists elsewhere.
 
-  var HOLD_MS = 420;
-  var hold = null, holdFiredAt = 0;
+  var HOLD_MS = 450, HOLD_SLOP = 10;
+  var hold = null, holdFiredAt = 0, fingerDown = false;
+  function holdTarget(el) { return el && el.closest ? el.closest('[data-hold]') : null; }
+  function holdBusy() { return !!document.querySelector('.sheet-backdrop, .hold-backdrop'); }
   function cancelHold() {
     if (!hold) return;
     clearTimeout(hold.t);
@@ -1666,11 +1701,10 @@
   }
   function wireHold() {
     document.addEventListener('pointerdown', function (e) {
+      fingerDown = true;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      var open = e.target.closest('.up-open');
-      if (!open || document.querySelector('.sheet-backdrop, .hold-backdrop')) return;
-      var row = open.closest('.up-row');
-      if (row.classList.contains('up-rem')) return;
+      var row = holdTarget(e.target);
+      if (!row || holdBusy()) return;
       cancelHold();
       row.classList.add('is-pressing');
       hold = { row: row, x: e.clientX, y: e.clientY, t: setTimeout(function () {
@@ -1679,66 +1713,173 @@
         if (!r) return;
         r.classList.remove('is-pressing');
         holdFiredAt = Date.now();
-        openTaskMenu(r);
+        openHoldMenu(r, false);
       }, HOLD_MS) };
-    }, { passive: true });
+    }, { passive: true, capture: true });
+    // A small wobble of the finger is still a hold; more than that is a scroll or a drag.
     document.addEventListener('pointermove', function (e) {
-      if (hold && (Math.abs(e.clientX - hold.x) > 8 || Math.abs(e.clientY - hold.y) > 8)) cancelHold();
+      if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLOP) cancelHold();
     }, { passive: true });
-    document.addEventListener('pointerup', cancelHold);
-    document.addEventListener('pointercancel', cancelHold);
-    window.addEventListener('scroll', cancelHold, { passive: true });
-    // No text selection or system menu on a held row.
-    document.addEventListener('contextmenu', function (e) { if (e.target.closest('.up-open')) e.preventDefault(); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeTaskMenu(); });
+    function up() { fingerDown = false; cancelHold(); }
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', up, true);
+    // Any scroll, the page's or one inside a screen, means the finger is scrolling, not holding.
+    document.addEventListener('scroll', cancelHold, { passive: true, capture: true });
+    // Right-click (Mac, mouse) opens the same menu. No text selection or system menu on a row.
+    document.addEventListener('contextmenu', function (e) {
+      var row = holdTarget(e.target);
+      if (!row) return;
+      e.preventDefault();
+      if (holdBusy()) return;
+      var touch = !!hold || fingerDown;
+      cancelHold();
+      if (touch) holdFiredAt = Date.now();
+      openHoldMenu(row, !touch);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && document.querySelector('.hold-backdrop')) { closeHoldMenu(); return; }
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        var row = holdTarget(document.activeElement);
+        if (row && !holdBusy()) { e.preventDefault(); openHoldMenu(row, true); }
+      }
+    });
   }
 
-  function closeTaskMenu() {
+  function closeHoldMenu(noFocus) {
     var bd = document.querySelector('.hold-backdrop');
     if (!bd || bd._closing) return;
     bd._closing = true;
+    // Gone for touches at once: nothing invisible stays on top of the rows while it fades.
+    bd.style.pointerEvents = 'none';
     bd.classList.remove('is-open');
-    setTimeout(function () { bd.remove(); }, 260);
+    var back = bd._back;
+    if (!noFocus && back && document.contains(back) && bd.contains(document.activeElement)) back.focus({ preventScroll: true });
+    setTimeout(function () { bd.remove(); }, 280);
   }
 
-  function openTaskMenu(row) {
-    var c = courseById(row.dataset.course);
-    var f = c ? findItem(c, row.dataset.item) : null;
-    if (!f || f.item.status === 'graded') return;
-    var it = f.item;
+  // What the menu offers for a row. Only what can be done right now is listed.
+  function holdMenuFor(row) {
+    var kind = row.dataset.hold, acts = [];
+    function act(id, label, sym, danger) { acts.push({ id: id, label: label, sym: sym, danger: !!danger }); }
+    if (kind === 'task') {
+      var c = courseById(row.dataset.course), f = c ? findItem(c, row.dataset.item) : null;
+      if (!f || f.item.status === 'graded') return null;
+      act('done', f.item.done ? 'Not done yet' : 'Done', f.item.done ? 'undo' : 'check');
+      act('grade', 'Enter grade', 'grade');
+      act('edit', 'Edit', 'edit');
+      act('delete', 'Delete', 'trash', true);
+      return { kind: kind, name: f.item.name, acts: acts, c: c, f: f };
+    }
+    if (kind === 'rem') {
+      var rem = reminders().filter(function (r) { return r.id === row.dataset.rem; })[0];
+      if (!rem) return null;
+      act('done', 'Done', 'check');
+      act('edit', 'Edit', 'edit');
+      act('delete', 'Delete', 'trash', true);
+      return { kind: kind, name: rem.text, acts: acts, rem: rem };
+    }
+    if (kind === 'course') {
+      var co = courseById(row.dataset.id);
+      if (!co) return null;
+      act('open', 'Open', 'open');
+      if (whatIfCourses().indexOf(co) >= 0) act('whatif', 'What if', 'target');
+      act('edit', 'Edit', 'edit');
+      act('delete', 'Delete', 'trash', true);
+      return { kind: kind, name: co.name, acts: acts, c: co };
+    }
+    if (kind === 'term') {
+      var t = termById(row.dataset.id);
+      if (!t) return null;
+      var list = sortedTerms(), i = list.indexOf(t);
+      act('edit', 'Edit', 'edit');
+      if (i > 0) act('earlier', 'Move earlier', 'up');
+      if (i < list.length - 1) act('later', 'Move later', 'down');
+      act('delete', 'Delete', 'trash', true);
+      return { kind: kind, name: termLabel(t), acts: acts, t: t };
+    }
+    return null;
+  }
+
+  var safeProbe = null;
+  function safeInsets() {
+    if (!safeProbe) {
+      safeProbe = document.createElement('div');
+      safeProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+      document.body.appendChild(safeProbe);
+    }
+    var cs = getComputedStyle(safeProbe);
+    return { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
+  }
+
+  function openHoldMenu(row, byKey) {
+    var m = holdMenuFor(row);
+    if (!m) return;
     var rect = row.getBoundingClientRect();
     var bd = document.createElement('div');
     bd.className = 'hold-backdrop';
-    // The menu and the grade box live in the same card: Enter grade turns one into the
-    // other in place, so there's never a second pop-up taking over.
-    bd.innerHTML = '<div class="hold-panel"><div class="hold-row" aria-hidden="true">' + row.querySelector('.up-open').innerHTML + '</div>' +
-      '<div class="hold-menu" role="menu" aria-label="' + esc(it.name) + '">' +
-      '<button class="hold-act" role="menuitem" data-hold="grade"><span>Enter grade</span>' + icon('edit') + '</button></div>' +
-      '<div class="hold-grade"><div class="hg-field"><input class="hg-in" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="' + esc(gradePH()) + '" aria-label="Grade for ' + esc(it.name) + '" tabindex="-1">' +
-      '<button type="button" class="hg-save">Save</button></div><p class="hg-hint">' + esc(gradeHint()) + '</p></div>' +
+    bd._back = row.matches('button') ? row : row.querySelector('.up-open') || row;
+    // Opened by a finger: the finger lifting must not count as a tap on the menu. A tap counts
+    // only once a new touch has started on it. Opened by a key or a right-click: ready at once.
+    bd._armed = byKey;
+    function actHTML(a) {
+      return '<button class="hold-act' + (a.danger ? ' is-danger' : '') + '" role="menuitem" tabindex="-1" data-hold-act="' + a.id + '"><span>' + esc(a.label) + '</span>' + icon(a.sym) + '</button>';
+    }
+    var main = m.acts.filter(function (a) { return !a.danger; }), red = m.acts.filter(function (a) { return a.danger; });
+    // The menu and the grade box live in the same card: Enter grade turns one into the other
+    // in place, so there's never a second pop-up taking over.
+    bd.innerHTML = '<div class="hold-panel"><div class="hold-row" aria-hidden="true"></div>' +
+      '<div class="hold-menu" role="menu" aria-label="' + esc(m.name) + '">' + main.map(actHTML).join('') +
+      (red.length ? '<div class="hold-sep" role="separator"></div>' + red.map(actHTML).join('') : '') + '</div>' +
+      (m.kind === 'task' ? '<div class="hold-grade"><div class="hg-field"><input class="hg-in" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="' + esc(gradePH()) + '" aria-label="Grade for ' + esc(m.name) + '" tabindex="-1">' +
+        '<button type="button" class="hg-save">Save</button></div><p class="hg-hint">' + esc(gradeHint()) + '</p></div>' : '') +
       '</div>';
+    // The row itself, lifted out of the list: a still copy, not tappable.
+    var clone = row.cloneNode(true);
+    clone.classList.remove('is-pressing', 'is-new', 'is-moving', 'is-lifted', 'is-arriving');
+    clone.style.transform = '';
+    [clone].concat([].slice.call(clone.querySelectorAll('*'))).forEach(function (n) {
+      ['id', 'data-act', 'data-hold', 'data-morph-id', 'data-count', 'role', 'aria-label', 'aria-checked'].forEach(function (a) { n.removeAttribute(a); });
+      if (n.tabIndex >= 0) n.tabIndex = -1;
+    });
+    var holdRow = bd.querySelector('.hold-row');
+    holdRow.className = 'hold-row hold-' + m.kind;
+    holdRow.appendChild(clone);
     document.body.appendChild(bd);
-    var panel = bd.querySelector('.hold-panel');
-    var inp = bd.querySelector('.hg-in');
-    var hint = bd.querySelector('.hg-hint');
+
+    var panel = bd.querySelector('.hold-panel'), menu = bd.querySelector('.hold-menu');
     panel.style.left = rect.left + 'px';
     panel.style.width = rect.width + 'px';
-    var hgt = panel.offsetHeight;
-    var top = Math.max(16, Math.min(rect.top, window.innerHeight - hgt - 24));
+    var gap = 8, edge = 12, ins = safeInsets(), vh = window.innerHeight;
+    var rowH = holdRow.offsetHeight, menuH = menu.offsetHeight;
+    var minTop = ins.top + edge, maxBottom = vh - ins.bottom - edge;
+    var top = rect.top, settle = rect.top;
+    if (rect.top + rowH + gap + menuH <= maxBottom) settle = rect.top;                    // menu under the row
+    else if (rect.top - gap - menuH >= minTop) { panel.classList.add('is-above'); top = settle = rect.top - gap - menuH; }  // menu above
+    else settle = Math.max(minTop, maxBottom - menuH - gap - rowH);                       // no room either way: the row moves up
     panel.style.top = top + 'px';
     void bd.offsetWidth;
     bd.classList.add('is-open');
+    if (settle !== top) panel.style.top = settle + 'px';
+    // Keys: focus on the first choice. A finger: focus on the menu itself (VoiceOver reads its
+    // name), so no choice looks picked before it's touched.
+    var first = menu.querySelector('.hold-act');
+    if (first) first.tabIndex = 0;
+    if (byKey && first) first.focus({ preventScroll: true });
+    else { menu.tabIndex = -1; menu.focus({ preventScroll: true }); }
 
+    var inp = bd.querySelector('.hg-in'), hint = bd.querySelector('.hg-hint');
     function startGrading() {
       bd._grading = true;
       // Glide up out of the keyboard's way while the menu turns into the grade box.
+      panel.classList.remove('is-above');
       var safeTop = parseFloat(getComputedStyle(document.body).paddingTop) || 0;
-      panel.style.top = Math.min(top, safeTop + 56) + 'px';
+      panel.style.top = Math.min(rect.top, safeTop + 56) + 'px';
       panel.classList.add('is-grading');
       inp.removeAttribute('tabindex');
       inp.focus({ preventScroll: true });   // in the tap itself, so the iPhone keyboard opens
     }
-    function save() {
+    function saveGrade() {
+      var it = m.f.item;
       var p = G.parseScore(inp.value);
       if (!p) {
         hint.textContent = inp.value.trim() ? gradeBad() : 'Type the grade first.';
@@ -1753,23 +1894,122 @@
       it.max = isNum(p.max) ? p.max : null;
       it.done = false;
       inp.blur();
-      closeTaskMenu();
-      var label = it.name + ' · ' + scoreLabel(p);
+      closeHoldMenu(true);
+      var label = it.name + ', ' + scoreLabel(p);
       slideRows(it.id, function () { commit(label, 'grade'); });
     }
-    inp.addEventListener('input', function () {
-      var p = G.parseScore(inp.value);
-      hint.classList.remove('is-bad');
-      hint.textContent = p && isNum(p.max) ? thatIs(p) : gradeHint();
+    if (inp) {
+      inp.addEventListener('input', function () {
+        var p = G.parseScore(inp.value);
+        hint.classList.remove('is-bad');
+        hint.textContent = p && isNum(p.max) ? thatIs(p) : gradeHint();
+      });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); saveGrade(); } });
+      bd.querySelector('.hg-save').addEventListener('click', function (e) { e.stopPropagation(); saveGrade(); });
+    }
+    // Arrow keys move through the menu; Tab stays inside it.
+    menu.addEventListener('keydown', function (e) {
+      var items = [].slice.call(menu.querySelectorAll('.hold-act'));
+      var i = items.indexOf(document.activeElement), j = -1;
+      if (i < 0 && (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey))) i = 0;
+      if (e.key === 'ArrowDown') j = (i + 1) % items.length;
+      else if (e.key === 'ArrowUp') j = (i - 1 + items.length) % items.length;
+      else if (e.key === 'Home') j = 0;
+      else if (e.key === 'End') j = items.length - 1;
+      else if (e.key === 'Tab') j = (i + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+      if (j < 0) return;
+      e.preventDefault();
+      items.forEach(function (b, k) { b.tabIndex = k === j ? 0 : -1; });
+      items[j].focus();
     });
-    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); save(); } });
-    bd.querySelector('.hg-save').addEventListener('click', function (e) { e.stopPropagation(); save(); });
+    // Ready for taps a moment after the holding finger lifts (VoiceOver and keys: right away).
+    function armSoon() { document.removeEventListener('pointerup', armSoon, true); setTimeout(function () { bd._armed = true; }, 350); }
+    if (!byKey) { if (fingerDown) document.addEventListener('pointerup', armSoon, true); else armSoon(); }
+    bd.addEventListener('pointerdown', function () { bd._armed = true; });
+    // The page under the menu stays still: a drag or a mouse wheel on the blur doesn't scroll it.
+    bd.addEventListener('touchmove', function (e) { if (e.cancelable && !bd._grading) e.preventDefault(); }, { passive: false });
+    bd.addEventListener('wheel', function (e) { e.preventDefault(); }, { passive: false });
     bd.addEventListener('click', function (e) {
-      if (bd._grading) { if (!e.target.closest('.hold-panel')) { inp.blur(); closeTaskMenu(); } return; }
-      var a = e.target.closest('[data-hold]');
-      if (a && a.dataset.hold === 'grade') { startGrading(); return; }
-      closeTaskMenu();
+      if (!bd._armed) return;
+      if (bd._grading) { if (!e.target.closest('.hold-panel')) { inp.blur(); closeHoldMenu(); } return; }
+      var a = e.target.closest('[data-hold-act]');
+      if (!a) { closeHoldMenu(); return; }
+      if (a.dataset.holdAct === 'grade') { startGrading(); return; }
+      closeHoldMenu(true);
+      runHoldAction(m, a.dataset.holdAct, row);
     });
+  }
+
+  function runHoldAction(m, id, row) {
+    if (m.kind === 'task') {
+      var c = m.c, f = m.f, it = f.item;
+      if (id === 'done') ACTIONS['toggle-done'](row.querySelector('.up-check'));
+      else if (id === 'edit') itemSheet(c, it.id);
+      else if (id === 'delete') {
+        var cat = f.cat, at = cat.items.indexOf(it);
+        if (at < 0) return;
+        cat.items.splice(at, 1);
+        slideRows(it.id, function () { commit(); });
+        showUndo(it.name + ' deleted', function () { cat.items.splice(Math.min(at, cat.items.length), 0, it); slideRows(it.id, function () { commit(); }); });
+      }
+    } else if (m.kind === 'rem') {
+      var rem = m.rem;
+      if (id === 'done') ACTIONS['rem-done'](row.querySelector('.up-check'));
+      else if (id === 'edit') reminderSheet(rem.id);
+      else if (id === 'delete') {
+        var list = reminders(), ra = list.indexOf(rem);
+        if (ra < 0) return;
+        list.splice(ra, 1);
+        slideRows(rem.id, function () { commit(); });
+        showUndo(rem.text + ' deleted', function () { reminders().splice(Math.min(ra, reminders().length), 0, rem); slideRows(rem.id, function () { commit(); }); });
+      }
+    } else if (m.kind === 'course') {
+      var co = m.c;
+      if (id === 'open') push('course', co.id, row);
+      else if (id === 'whatif') { startWhatIf(); push('whatif', 'sandbox', row); showWhatIfCourse(co.id); }
+      else if (id === 'edit') courseSheet(co);
+      else if (id === 'delete') {
+        var ca = data.courses.indexOf(co);
+        if (ca < 0) return;
+        data.courses.splice(ca, 1);
+        commit();
+        showPill('undo', 'Undo', co.name + ' deleted', function () { data.courses.splice(Math.min(ca, data.courses.length), 0, co); commit(); }, 6000);
+      }
+    } else if (m.kind === 'term') {
+      var t = m.t;
+      if (id === 'edit') termSheet(t);
+      else if (id === 'earlier' || id === 'later') moveTerm(t, id === 'earlier' ? -1 : 1);
+      else if (id === 'delete') {
+        var ta = data.terms.indexOf(t);
+        if (ta < 0) return;
+        // Its courses go with it, and come back to the same places with Undo.
+        var gone = [];
+        data.courses.forEach(function (x, k) { if (x.termId === t.id) gone.push({ at: k, c: x }); });
+        data.courses = data.courses.filter(function (x) { return x.termId !== t.id; });
+        data.terms.splice(ta, 1);
+        commit();
+        showPill('undo', 'Undo', termLabel(t) + ' deleted', function () {
+          data.terms.splice(Math.min(ta, data.terms.length), 0, t);
+          gone.forEach(function (g) { data.courses.splice(Math.min(g.at, data.courses.length), 0, g.c); });
+          commit();
+        }, 6000);
+      }
+    }
+  }
+
+  // What if, opened from a held course: the screen scrolls to that course and it glows once.
+  function showWhatIfCourse(id) {
+    var top = ui.stack[ui.stack.length - 1];
+    if (!top || top.type !== 'whatif') return;
+    setTimeout(function () {
+      var card = top.el.querySelector('.wi-course[data-id="' + id + '"]');
+      if (!card || ui.stack[ui.stack.length - 1] !== top) return;
+      var r = card.getBoundingClientRect();
+      var y = window.scrollY + r.top - window.innerHeight * 0.3;
+      window.scrollTo({ top: Math.max(0, y), behavior: reducedMotion() ? 'auto' : 'smooth' });
+      card.classList.add('is-flash');
+      setTimeout(function () { card.classList.remove('is-flash'); }, 1600);
+    }, reducedMotion() ? 60 : 560);
   }
 
   function comingUpHTML() {
@@ -1797,7 +2037,7 @@
     h += '<button class="add-row up-add" data-act="add-rem"><svg><use href="#sym-plus"/></svg>Add quick reminder</button>';
     h += '</section>';
     if (list.some(function (e) { return e.it; })) h += tipHTML('upcoming-check', 'Tap the circle once you’ve done something. It stays as Pending grade until you enter the grade.', 'overview') ||
-      tipHTML('upcoming-hold', 'Hold a task to enter its grade.', 'overview');
+      tipHTML('upcoming-hold', 'Hold any row for quick actions.', 'overview');
     return h;
   }
 
@@ -2161,12 +2401,12 @@
       var cs = coursesOf(t.id);
       var inProg = cs.filter(function (c) { return !isFinal(c); }).length;
       var sub = [];
-      if (t.dates) sub.push(esc(t.dates));
-      sub.push(cs.length ? plural(cs.length, 'course') : 'No courses yet');
-      if (t.planned && t.planned > cs.length) sub.push((t.planned - cs.length) + ' planned');
-      var chips = (t.kind === 'summer' ? chip('Summer', 'accent') : '') + (inProg ? chip('In progress') : '');
-      h += '<button class="row" data-act="open-term" data-id="' + t.id + '" data-morph-id="t:' + t.id + '"><span class="row-main"><span class="row-title">' + esc(termLabel(t)) + '</span>' +
-        '<span class="row-sub">' + sub.join(' · ') + chips + '</span></span>' +
+      if (t.dates) sub.push(statHTML('cal', t.dates, t.dates));
+      sub.push(cs.length ? statHTML('book', String(cs.length), plural(cs.length, 'course')) : '<span>No courses yet</span>');
+      if (t.planned && t.planned > cs.length) sub.push(statHTML('plus', String(t.planned - cs.length), (t.planned - cs.length) + ' planned'));
+      var chips = (t.kind === 'summer' ? chip('Summer', 'accent') : '');
+      h += '<button class="row row-term" data-hold="term" data-act="open-term" data-id="' + t.id + '" data-morph-id="t:' + t.id + '"><span class="row-main"><span class="row-title rt-flex"><span class="rt-name">' + esc(termLabel(t)) + '</span>' + (inProg ? '<span class="now-pill">Now</span>' : '') + '</span>' +
+        '<span class="row-sub row-stats">' + sub.join('') + chips + '</span></span>' +
         '<span class="row-end"><span class="score num">' + (avg.average != null ? avgHTML('t:' + t.id, avg.average) : '–') + '</span>' + icon('chev', 'row-chev') + '</span></button>';
     });
     h += '</section>' + tipHTML('terms-avg', SY().gpa ? 'Each term’s GPA uses its courses’ letters' + (SY().credits ? ' and credits.' : '.') : SY().credits ? 'Averages weigh each course’s rounded final by its credits.' : 'Averages are the mean of rounded final grades, shown for reference only.', 'terms');
@@ -2178,7 +2418,8 @@
     var cs = coursesOf(t.id);
     var avg = G.termAverage(data, t.id);
     var h = subbarHTML(backLabel, termLabel(t), '<button class="text-btn" data-act="edit-term" data-id="' + t.id + '">Edit</button>');
-    h += '<div class="page-head"><h2>' + esc(termLabel(t)) + '</h2><p class="page-sub">' + esc([t.dates, t.kind === 'summer' ? 'Summer term' : ''].filter(Boolean).join(' · ') || ' ') + '</p></div>';
+    h += '<div class="page-head"><h2>' + esc(termLabel(t)) + '</h2>' + (t.dates || t.kind === 'summer' ? '<div class="head-chips">' + (t.dates ? '<span class="head-chip"><span class="head-ico">' + icon('cal') + '</span><span>' + esc(t.dates) + '</span></span>' : '') +
+      (t.kind === 'summer' ? '<span class="head-chip"><span class="head-ico">' + icon('sun') + '</span><span>Summer term</span></span>' : '') + '</div>' : '') + '</div>';
     var recap = G.termRecap(data, t.id);
     if (recap) h += recapHTML(t, recap);
     else if (avg.average != null) {
@@ -2207,8 +2448,8 @@
     var lines = '';
     lines += '<div class="rc-line"><span>Cumulative</span><b class="num">' + (isNum(rc.before) ? '<span class="rc-was">' + G.fmtAvg(rc.before) + '</span>' + ARROW : '') + G.fmtAvg(rc.after) + '</b></div>';
     var ba = rc.bestAll || [rc.best];
-    if (ba.length === 1) lines += '<div class="rc-line"><span>Best class</span><b><span translate="no">' + esc(ba[0].name) + '</span> · <span class="num rc-grade">' + esc(bestText(ba)).replace(' → ', ARROW) + '</span></b></div>';
-    else if (ba.length === 2) lines += '<div class="rc-line"><span>Best classes</span><b><span translate="no">' + esc(ba[0].name + ', ' + ba[1].name) + '</span> · <span class="num rc-grade">' + esc(bestText(ba)).replace(' → ', ARROW) + '</span></b></div>';
+    if (ba.length === 1) lines += '<div class="rc-line"><span>Best class</span><b><span translate="no">' + esc(ba[0].name) + '</span><span class="num rc-grade">' + esc(bestText(ba)).replace(' → ', ARROW) + '</span></b></div>';
+    else if (ba.length === 2) lines += '<div class="rc-line"><span>Best classes</span><b><span translate="no">' + esc(ba[0].name + ', ' + ba[1].name) + '</span><span class="num rc-grade">' + esc(bestText(ba)).replace(' → ', ARROW) + '</span></b></div>';
     else {
       // A real tie: say how many, and tap to see which ones.
       lines += '<button class="rc-line rc-tie" data-act="recap-best" aria-expanded="false"><span>Best classes</span><b>' + tieText(ba) + icon('chev', 'rc-chev') + '</b></button>' +
@@ -2222,7 +2463,7 @@
     }).join('');
     return '<section class="recap-card"><div class="rc-head"><span class="rc-kicker">' + (t.kind === 'summer' ? 'Summer recap' : 'Semester recap') + '</span>' +
       '<button class="rc-save" data-act="recap-image" data-id="' + t.id + '">' + icon('share') + 'Save image</button></div>' +
-      '<div class="rc-avg"><span class="num">' + G.fmtAvg(rc.average) + '</span><small>' + (SY().gpa ? 'Term GPA · ' : 'Term average · ') + plural(rc.count, 'course') + '</small></div>' +
+      '<div class="rc-avg"><span class="num">' + G.fmtAvg(rc.average) + '</span><small><span>' + (SY().gpa ? 'Term GPA' : 'Term average') + '</span>' + statHTML('book', String(rc.count), plural(rc.count, 'course')) + '</small></div>' +
       '<div class="rc-lines">' + lines + '</div><div class="rc-bars">' + bars + '</div></section>';
   }
 
@@ -2258,13 +2499,31 @@
     g.restore();
     g.fillStyle = '#fff'; g.font = font('800', 58); g.textBaseline = 'alphabetic';
     g.fillText('Ace Compass', 210, 172);
-    // title + big average
-    g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('700', 40);
-    g.fillText(T(t.kind === 'summer' ? 'Summer recap' : 'Semester recap').toUpperCase() + ' · ' + T(termLabel(t)).toUpperCase(), 90, 330);
-    g.fillStyle = '#fff'; g.font = font('800', 250);
-    g.fillText(G.fmtAvg(rc.average), 78, 560);
+    // A rounded pill with text in it; returns its width. align 'left' starts at x, 'right' ends at x.
+    function pill(text, x, y, f, bgc, fgc, align) {
+      g.font = f;
+      var w = g.measureText(text).width + 44, h = 64, x0 = align === 'right' ? x - w : x;
+      g.fillStyle = bgc; g.beginPath();
+      if (g.roundRect) g.roundRect(x0, y - 46, w, h, 32); else g.rect(x0, y - 46, w, h);
+      g.fill();
+      g.fillStyle = fgc; g.textAlign = 'left'; g.fillText(text, x0 + 22, y);
+      return w;
+    }
+    // kicker, then the term's name
+    g.textAlign = 'left';
+    g.fillStyle = 'rgba(255,255,255,0.72)'; g.font = font('700', 34);
+    g.fillText(T(t.kind === 'summer' ? 'Summer recap' : 'Semester recap').toUpperCase(), 90, 300);
+    g.fillStyle = '#fff'; g.font = font('800', 60);
+    var tl = T(termLabel(t));
+    while (g.measureText(tl).width > W - 180 && tl.length > 4) tl = tl.slice(0, -2) + '…';
+    g.fillText(tl, 90, 368);
+    // the big average, and under it its name and a pill with the number of courses
+    g.fillStyle = '#fff'; g.font = font('800', 230);
+    g.fillText(G.fmtAvg(rc.average), 78, 580);
     g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('600', 40);
-    g.fillText(T((SY().gpa ? 'Term GPA · ' : 'Term average · ') + plural(rc.count, 'course')), 90, 630);
+    var avgName = T(SY().gpa ? 'Term GPA' : 'Term average');
+    g.fillText(avgName, 90, 650);
+    pill(T(plural(rc.count, 'course')), 90 + g.measureText(avgName).width + 24, 650, font('700', 34), 'rgba(255,255,255,0.2)', '#fff');
     // lines
     var ba = rc.bestAll || [rc.best];
     var rows = [[T('Cumulative'), (isNum(rc.before) ? G.fmtAvg(rc.before) + '  →  ' : '') + G.fmtAvg(rc.after)],
@@ -2272,16 +2531,18 @@
         : ba.length === 2 ? [T('Best classes'), ba[0].name + ', ' + ba[1].name, bestText(ba)]
           : [T('Best classes'), T(tieText(ba))]];
     if (rc.roundedUp) rows.push([T('Rounded up'), T(plural(rc.roundedUp, 'final'))]);
-    var y0 = 735;
+    var y0 = 770;
     rows.forEach(function (row, i) {
       var y = y0 + i * 92;
       g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(90, y - 62, W - 180, 2);
       g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = font('600', 38); g.textAlign = 'left'; g.fillText(row[0], 90, y);
+      // The grade sits in a white pill at the end; a long class name gets cut, never the grade.
+      var end = W - 90;
+      if (row[2] != null) end -= pill(row[2].replace(' → ', '  →  '), W - 90, y, font('800', 38), '#fff', '#C40733', 'right') + 18;
       g.fillStyle = '#fff'; g.font = font('700', 40); g.textAlign = 'right';
-      // A long class name gets cut, never the grade after it.
-      var v = row[1], tail = row[2] != null ? ' · ' + row[2] : '';
-      while (g.measureText(v + tail).width > 560 && v.length > 4) v = v.slice(0, -2) + '…';
-      g.fillText(v + tail, W - 90, y);
+      var v = row[1], room = end - 90 - g.measureText(row[0]).width - 40;
+      while (g.measureText(v).width > room && v.length > 4) v = v.slice(0, -2) + '…';
+      g.fillText(v, end, y);
       g.textAlign = 'left';
     });
     // bars
@@ -2334,12 +2595,14 @@
     var passing = data.settings.passingGrade;
     var h = subbarHTML(backLabel, c.name, '<button class="text-btn" data-act="edit-course" data-id="' + c.id + '">Edit</button>');
     var term = termById(c.termId);
-    h += '<div class="page-head"><h2>' + esc(c.name) + '</h2><p class="page-sub">' + esc([c.professor, termLabel(term)].filter(Boolean).join(' · ')) + '</p></div>';
-
     var label = isFinal(c) ? 'Final grade' : (r.estimate ? 'Estimate' : 'Expected final');
-    h += '<div class="big-grade"><div class="big-label">' + label + '</div>' +
-      (isNum(r.raw) ? gradeHTML(c, r, 'pair-lg' + (r.estimate ? ' is-est' : '') + (isFinal(c) ? ' is-final' : ''), 'raw') : '<div class="hero-empty" style="color:var(--ink-soft)">No grades yet</div>') + '</div>';
-    h += '<div class="chips">' + chip(ruleText(t) + (c.rounding.unconfirmed ? ' · unconfirmed' : ''), c.rounding.unconfirmed ? 'warn' : 'line') +
+    var headChips = (c.professor ? '<span class="head-chip"><span class="head-ico head-initials" aria-hidden="true">' + esc(initials(c.professor)) + '</span><span translate="no">' + esc(c.professor) + '</span></span>' : '') +
+      (term ? '<span class="head-chip"><span class="head-ico">' + icon('cal') + '</span><span>' + esc(termLabel(term)) + '</span></span>' : '');
+    h += '<div class="page-head course-head"><div class="ch-main"><h2>' + esc(c.name) + '</h2></div>' +
+      '<div class="ch-grade"><div class="big-label">' + label + '</div>' +
+      (isNum(r.raw) ? gradeHTML(c, r, 'pair-head' + (r.estimate ? ' is-est' : '') + (isFinal(c) ? ' is-final' : ''), 'raw') : '<div class="ch-none">–</div>') + '</div></div>' +
+      (headChips ? '<div class="head-chips">' + headChips + '</div>' : '');
+    h += '<div class="chips">' + (c.rounding.unconfirmed ? '<span class="chip chip-warn">' + icon('alert') + esc(ruleText(t)) + '<span class="sr-only">, unconfirmed</span></span>' : chip(ruleText(t), 'line')) +
       (G.hasAltGrading(c) ? chip('Grading unconfirmed', 'warn') : '') +
       (r.estimate ? chip('Estimate', 'warn') : '') + (isFinal(c) ? chip('Final', 'good') : '') + (!c.counts ? chip(SY().gpa ? 'Not counted in GPA' : 'Not counted in average') : '') + '</div>';
     h += noteHTML(c);
@@ -2466,7 +2729,7 @@
     if (c.mode !== 'weighted') return '';
     var has = G.hasAltGrading(c);
     var row = '<button class="settings-row" data-act="edit-alt"><span class="row-main"><b>Not sure of the weights?</b><small>' +
-      (has ? '<span translate="no">' + esc(c.altGrading.categories.map(function (g) { return g.name + ' ' + fmtW(g.weight); }).join(' · ')) + '</span>' : 'Compare another way it might be graded') +
+      (has ? '<span translate="no">' + esc(c.altGrading.categories.map(function (g) { return g.name + ' ' + fmtW(g.weight); }).join(', ')) + '</span>' : 'Compare another way it might be graded') +
       '</small></span>' + icon('chev', 'row-chev') + '</button>';
     if (has) return row;
     return moreToggleHTML('course-more', '', false) + '<div class="hidden">' + row + '</div>';
@@ -2727,7 +2990,7 @@
     h += '<section class="card"><div class="card-head"><h3>Projections</h3><span class="card-note">' + fmtW(r.gradedWeight) + ' graded</span></div><div class="proj-grid">';
     h += projBox('So far', r.soFar, t, r.gradedWeight > 0 ? 'Over the ' + fmtW(r.gradedWeight) + ' graded' : 'No grades yet');
     if (!isFinal(c)) {
-      h += projBox('Expected', r.expected, t, esc(srcNote) + ' · change', 'edit-expected');
+      h += projBox('Expected', r.expected, t, esc(srcNote) + icon('edit', 'proj-edit'), 'edit-expected');
       h += projBox('Best case', r.best, t, 'Pending at ' + sc(10, 2) + G.unitOf());
       h += projBox('Worst case', r.worst, t, 'Pending at ' + sc(0, 2) + G.unitOf());
     } else {
@@ -2793,17 +3056,19 @@
       cs.items.forEach(function (entry) {
         var it = entry.item;
         if (!it) return;
+        var graded = it.status === 'graded' && isNum(entry.score);
+        var wTxt = '<span class="w-txt">' + fmtW(entry.w) + (isNum(it.weight) ? icon('edit', 'w-custom') + '<span class="sr-only"> custom weight</span>' : '') + '</span>';
         var sub = [];
-        if (it.date) sub.push(esc(formatDate(it.date)));
-        sub.push(fmtW(entry.w) + (isNum(it.weight) ? ' (custom)' : ''));
+        if (graded || it.done) sub.push(wTxt);
         var adjChips = it.adjustments.map(function (a) { return chip((a.points > 0 ? '+' : '') + adjTxt(a.points) + (a.confirmed ? '' : ' owed'), a.confirmed ? 'good' : 'warn'); }).join('');
         var right;
         if (it.status === 'graded' && isNum(entry.score)) {
           right = (isNum(it.points) && isNum(it.max) ? '<span class="row-value">' + G.fmtNum(it.points) + '/' + G.fmtNum(it.max) + '</span>' : '') +
             '<span class="score">' + (SY().isMx ? entry.score.toFixed(2) : G.fmtNum(SY().toD(entry.score), 2) + G.unitOf()) + '</span>';
-        } else right = it.done ? '<span class="chip chip-pg">Pending grade</span>' : chip('Pending');
-        h += '<button class="row row-item' + (it.status === 'graded' ? '' : ' is-pending') + '" data-act="edit-item" data-id="' + it.id + '"><span class="row-main"><span class="row-title">' + esc(it.name) + '</span>' +
-          '<span class="row-sub">' + sub.join(' · ') + adjChips + '</span></span><span class="row-end">' + right + '</span></button>';
+        } else right = it.done ? '<span class="chip chip-pg">Pending grade</span>' : '<span class="w-pill">' + wTxt + '</span>';
+        h += '<button class="row row-item' + (it.status === 'graded' ? '' : ' is-pending') + '" data-act="edit-item" data-id="' + it.id + '">' + dateTileHTML(it.date) +
+          '<span class="row-main"><span class="row-title">' + esc(it.name) + '</span>' +
+          ((sub.length || adjChips) ? '<span class="row-sub">' + sub.join('') + adjChips + '</span>' : '') + '</span><span class="row-end">' + right + '</span></button>';
       });
       h += '<button class="add-row" data-act="add-item" data-cat="' + g.id + '"><svg><use href="#sym-plus"/></svg>Add to ' + esc(g.name) + '</button></section>';
     });
@@ -2813,6 +3078,14 @@
       '<div class="course-pane' + (tab === 'forecast' ? '' : ' hidden') + '" data-pane="forecast">' + forecast + '</div>';
   }
 
+  // A small calendar tile: month on top (red only within the next 7 days), the day big.
+  function dateTileHTML(key) {
+    if (!key) return '<span class="date-tile is-none" aria-hidden="true"></span>';
+    var p = key.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]), dd = dayDiff(key);
+    var mon = d.toLocaleDateString(dateLocale(), { month: 'short' }).replace('.', '');
+    return '<span class="date-tile' + (dd >= 0 && dd <= 7 ? ' is-soon' : '') + '" translate="no"><b aria-hidden="true">' + esc(mon) + '</b><span aria-hidden="true">' + p[2].replace(/^0/, '') + '</span>' +
+      '<span class="sr-only">' + esc(formatDate(key)) + ', </span></span>';
+  }
   function formatDate(key) {
     var p = key.split('-');
     var d = new Date(+p[0], +p[1] - 1, +p[2]);
@@ -2859,22 +3132,27 @@
     if ($('wiGoals')) $('wiGoals').innerHTML = whatIfGoalsHTML(w);
     react(topScreen());
     var title = document.querySelector('.screen.is-active .topbar-title');
-    if (title) title.textContent = 'What if · ' + G.fmtAvg(w.value);
+    var tv = title && title.querySelector('.tb-val');
+    if (tv) tv.textContent = G.fmtAvg(w.value);
   }
 
   function whatIfHeroHTML(w) {
     var real = G.summarize(data);
     var s = w.s, value = w.value;
     var before = real.projected;
-    var h = '<section class="hero hero-whatif"><div class="hero-label">' + (SY().gpa ? (s.future > 0 ? 'What-if GPA, whole degree' : 'What-if cumulative GPA') : (s.future > 0 ? 'What-if average, whole degree' : 'What-if cumulative')) + '</div>' +
-      '<div class="hero-value">' + avgHTML('wi', value) + '</div>';
+    var badge = '', nowLine = '';
     if (isNum(before) && isNum(value)) {
       // The difference between the two numbers on screen (both already cut), so it always adds up.
       var shown = G.fmtAvg(value), dd = (shown.split('.')[1] || '').length;
       var d = parseFloat(shown) - parseFloat(G.fmtAvg(before));
-      var dTxt = Math.abs(d) < 0.5 / Math.pow(10, dd) ? 'same as now' : (d > 0 ? '+' : '−') + Math.abs(d).toFixed(dd) + ' vs now';
-      h += '<div class="hero-sub">Now (projected): ' + G.fmtAvg(before) + ' · <b>' + dTxt + '</b></div>';
+      if (Math.abs(d) >= 0.5 / Math.pow(10, dd)) {
+        badge = '<span class="wi-delta is-' + (d > 0 ? 'up' : 'down') + '"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="' + (d > 0 ? 'M6 10V2M2.5 5.5L6 2l3.5 3.5' : 'M6 2v8M2.5 6.5L6 10l3.5-3.5') + '"/></svg>' +
+          '<span class="sr-only">' + (d > 0 ? 'up ' : 'down ') + '</span><span class="num">' + Math.abs(d).toFixed(dd) + '</span></span>';
+      }
+      nowLine = '<div class="hero-sub wi-now">' + icon('undo') + '<b class="num">' + G.fmtAvg(before) + '</b><span>now</span></div>';
     }
+    var h = '<section class="hero hero-whatif"><div class="hero-label">' + (SY().gpa ? (s.future > 0 ? 'What-if GPA, whole degree' : 'What-if cumulative GPA') : (s.future > 0 ? 'What-if average, whole degree' : 'What-if cumulative')) + '</div>' +
+      '<div class="hero-value wi-value">' + avgHTML('wi', value) + badge + '</div>' + nowLine;
     if (s.future > 0 && isNum(s.official)) h += '<div class="hero-sub">After these courses: ' + G.fmtAvg(s.official) + '</div>';
     return h + '</section>';
   }
@@ -2908,7 +3186,7 @@
     var courses = whatIfCourses();
     var real = G.summarize(data);
     var w = whatIfSummary();
-    var h = subbarHTML(backLabel, 'What if · ' + G.fmtAvg(w.value), '<button class="text-btn" data-act="wi-reset">Reset</button>');
+    var h = subbarHTML(backLabel, 'What if', '<button class="text-btn" data-act="wi-reset">Reset</button>', '<span>What if</span><span class="tb-val num">' + G.fmtAvg(w.value) + '</span>');
     h += '<div class="page-head"><h2>What if</h2></div>';
     h += '<div class="whatif-banner">' + icon('target') + '<span>Try final grades for your courses. Nothing here is saved, and your real grades don’t change.</span></div>';
     h += '<div id="wiResults">' + whatIfHeroHTML(w) + '</div>';
@@ -2924,7 +3202,7 @@
         options.sort(function (a, b) { return b - a; });
         // Letters without grade points: a target sharing now's or the pick's letter isn't shown twice.
         if (SY().letters) options = options.filter(function (v) { return v === now || v === pick || [now, pick].every(function (k) { return !isNum(k) || finTxt(k) !== finTxt(v); }); });
-        h += '<div class="wi-course"><div class="wi-course-top"><span class="row-title">' + esc(c.name) + '</span>' +
+        h += '<div class="wi-course" data-id="' + c.id + '"><div class="wi-course-top"><span class="row-title">' + esc(c.name) + '</span>' +
           '<span class="row-sub">' + (isNum(r.raw) ? 'Now ' + gradeHTML(c, r, r.estimate ? 'is-est' : '') : 'No grades yet') + '</span></div>' +
           '<div class="wi-picks" role="radiogroup" aria-label="' + esc(c.name) + ' final grade">' + options.map(function (v) {
             return '<button class="wi-pick' + (v === pick ? ' is-on' : '') + (v === now ? ' is-now' : '') + '" data-act="wi-pick" data-id="' + c.id + '" data-val="' + v + '" role="radio" aria-checked="' + (v === pick) + '">' + finTxt(v) + '</button>';
@@ -2948,7 +3226,7 @@
   // Settings
   // ================================================================
 
-  var THEME_HINTS = { auto: 'Automatic · follows your iPhone.', light: 'Light · this app stays light.', dark: 'Dark · this app stays dark.' };
+  var THEME_HINTS = { auto: 'Follows your iPhone.', light: 'Always light.', dark: 'Always dark.' };
 
   function renderSettings(el) {
     var st = data.settings;
@@ -2964,10 +3242,11 @@
       segHTML('lang', [{ val: 'en', label: 'English' }, { val: 'es', label: 'Español' }], I.getLang()) + '</div></section>';
 
     h += '<section class="card card-flush"><div class="card-head"><h3>Degree</h3></div>' +
-      settingsRow('set-grading', 'Grading system', gradingName(data.grading)) +
-      settingsRow('set-total', 'Total courses in degree', st.totalCourses ? st.totalCourses + ' courses' : 'Not set · optional, for whole-degree predictions') +
-      settingsRow('set-passing', 'Passing grade', passTxt(st.passingGrade) + ' · courses below it are flagged at risk') +
-      settingsRow('set-assumed', 'Future courses assumed at', isNum(st.futureAssumed) ? ptsTxt(st.futureAssumed) : ptsTxt(G.defaultAssumed({ tiers: st.tiers })) + ' (your Goal)') +
+      valueRow('set-grading', 'Grading system', esc(gradingName(data.grading)), 'grade') +
+      valueRow('set-total', 'Total courses in degree', st.totalCourses ? '<span class="num">' + st.totalCourses + '</span>' : 'Not set', 'book') +
+      valueRow('set-passing', 'Passing grade', '<span class="num">' + esc(passTxt(st.passingGrade)) + '</span>', 'check') +
+      valueRow('set-assumed', 'Future courses assumed at', isNum(st.futureAssumed) ? '<span class="num">' + ptsTxt(st.futureAssumed) + '</span>'
+        : icon('target', 'rv-goal') + '<span class="num">' + ptsTxt(G.defaultAssumed({ tiers: st.tiers })) + '</span><span class="sr-only">, your Goal</span>', 'trend') +
       '<div class="toggle-row"><span class="row-main">Default rounding<small style="display:block;color:var(--ink-soft);font-size:.8rem">For new courses</small></span><span style="width:160px">' +
       segHTML('default-rule', ruleSeg(true), st.defaultThreshold) + '</span></div></section>';
 
@@ -2983,7 +3262,7 @@
     h += '<section class="card card-flush" id="feedbackCard">' + quietRow('send-feedback', 'Send feedback', 'mail') + '</section>';
     h += '<div class="danger-zone"><button class="text-btn text-btn-danger" data-act="erase-all">Erase all data</button></div>';
     h += '<div class="about">' + APP_ICON + '<p><b>Ace Compass</b> keeps your grades on this iPhone only. No account, no cloud.</p>' +
-      '<p class="about-version">Version ' + APP_VERSION + ' · data format ' + S.SCHEMA_VERSION + '</p></div>';
+      '<p class="about-version">Version ' + APP_VERSION + '</p></div>';
     el.innerHTML = h;
     S.persistenceStatus().then(function (p) {
       var node = $('persistStatus');
@@ -3041,6 +3320,11 @@
     });
   }
 
+  // Like iPhone Settings: an icon, the name, the value in gray on the right, a chevron.
+  function valueRow(act, title, valueHTML, ico) {
+    return '<button class="settings-row" data-act="' + act + '">' + (ico ? '<span class="settings-ico">' + icon(ico) + '</span>' : '') +
+      '<span class="row-main"><b>' + esc(title) + '</b></span><span class="row-value-end">' + valueHTML + '</span>' + icon('chev', 'row-chev') + '</button>';
+  }
   function settingsRow(act, title, sub, ico) {
     return '<button class="settings-row" data-act="' + act + '">' + (ico ? '<span class="settings-ico">' + icon(ico) + '</span>' : '') +
       '<span class="row-main"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span>' + icon('chev', 'row-chev') + '</button>';
@@ -3080,12 +3364,18 @@
     bd.innerHTML = '<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-handle"></div>' + html + '</div>';
     bd._acts = {}; bd._segs = {}; bd._sws = {};
     sheetNav(bd.firstChild);
+    formify(bd.firstChild);
     document.body.appendChild(bd);
     bd.addEventListener('click', function (e) { if (e.target === bd) closeSheet(bd); });
+    // A swipe on the dim area above a sheet doesn't scroll the page behind it.
+    bd.addEventListener('touchmove', function (e) { if (!e.target.closest('.sheet')) e.preventDefault(); }, { passive: false });
     void bd.offsetWidth;
     bd.classList.add('is-open');
     if (setup) setup(bd);
-    if (I.getLang() !== 'en') bd.querySelectorAll('.field input[type="date"]').forEach(dateInLang);
+    if (I.getLang() !== 'en') bd.querySelectorAll('.field input[type="date"]:not(.is-chipped)').forEach(dateInLang);
+    // Rows the sheet drew itself, and rows drawn later (a custom grading system), get the same look.
+    formify(bd.firstChild);
+    if (bd.firstChild.classList.contains('has-nav')) new MutationObserver(function () { formify(bd.firstChild); }).observe(bd.firstChild, { childList: true, subtree: true });
     if (!bd._acts.cancel) bd._acts.cancel = function () { closeSheet(bd); };
     return bd;
   }
@@ -3096,17 +3386,24 @@
     var h2 = sheet.querySelector(':scope > h2');
     var acts = sheet.querySelector(':scope > .sheet-actions');
     var main = acts && acts.querySelector('.btn-primary');
-    if (!h2 || !main || !sheet.querySelector('input, select, textarea, .seg, .switch')) return;
+    if (!h2 || !main || !sheet.querySelector('input, select, textarea, .seg, .switch, .edit-rows')) return;
     var cancel = acts.querySelector('[data-act="cancel"]');
     if (!cancel && acts.querySelectorAll('.btn').length > 1) {
       cancel = document.createElement('button');
       cancel.setAttribute('data-act', 'cancel');
       cancel.textContent = 'Cancel';
     }
+    // VoiceOver names the sheet by its title.
+    h2.id = h2.id || 'sh-' + Math.random().toString(36).slice(2, 8);
+    sheet.setAttribute('aria-labelledby', h2.id);
     var nav = document.createElement('div');
     nav.className = 'sheet-nav';
-    if (cancel) cancel.className = 'sheet-nav-btn';
-    main.className = 'sheet-nav-btn is-main';
+    if (cancel) {
+      cancel.className = 'sheet-x';
+      cancel.setAttribute('aria-label', 'Cancel');
+      cancel.innerHTML = icon('close');
+    }
+    main.className = 'sheet-save';
     nav.appendChild(cancel || document.createElement('span'));
     nav.appendChild(h2);
     nav.appendChild(main);
@@ -3119,6 +3416,222 @@
     bd._closing = true;
     bd.classList.remove('is-open');
     setTimeout(function () { bd.remove(); }, 380);
+  }
+  // ---------- form sheets in iPhone list style ----------
+  // Every labeled box becomes a row in a rounded card: a soft red icon, the name, the value on
+  // the right. Menus become one-tap chips; a date becomes Today, Tomorrow, the next days and a
+  // calendar chip. The real boxes stay where they are (only hidden when chips stand in for them),
+  // so every sheet's own code reads and writes them as before, and a box being typed in is
+  // never moved (moving it would drop the keyboard).
+  var FIELD_ICON = { iScore: 'grade', iDate: 'cal', iWeight: 'pct', iCat: 'tag', rDate: 'cal', rCourse: 'book', rCat: 'tag', cProf: 'person', cTerm: 'terms',
+    cCredits: 'star', cFinal: 'check', sExp: 'target', sLow: 'down', sHigh: 'up', tNum: 'terms', tYear: 'cal', tDates: 'cal', tLabel: 'edit', tPlanned: 'plus',
+    abCount: 'clock', abLimit: 'alert', numIn: 'grade', anName: 'edit', anOwn: 'tag', anAlt: 'tag', anScore: 'grade', gsHi: 'up', gsLo: 'down', gsPass: 'check' };
+  var SWITCH_ICON = { 'i-done': 'check', 'r-graded': 'grade', 'c-finished': 'check', 'c-rule-unc': 'alert', 'c-counts': 'overview', 'gs-credits': 'book' };
+  var TITLE_FIELDS = { iName: 1, rText: 1, cName: 1 };
+  var PCT_FIELDS = { iWeight: 1 };
+  function formify(sheet) {
+    if (!sheet.classList.contains('has-nav')) return;
+    var active = document.activeElement;
+    sheet.querySelectorAll('.field-pair, .field-trio').forEach(function (p) {
+      if (p.contains(active)) return;
+      while (p.firstChild) p.parentNode.insertBefore(p.firstChild, p);
+      p.remove();
+    });
+    sheet.querySelectorAll('.field:not(.is-row):not(.is-plain):not(.ftitle)').forEach(function (f) {
+      var label = f.querySelector(':scope > label[for]');
+      var box = label && f.querySelector('[id="' + label.getAttribute('for') + '"]');
+      if (!box || box.tagName === 'TEXTAREA') { f.classList.add('is-plain'); return; }
+      var id = box.id, opt = label.querySelector('.opt');
+      if (opt) {
+        opt.remove();
+        if (!box.getAttribute('placeholder') && box.tagName === 'INPUT' && box.type !== 'date') box.setAttribute('placeholder', 'Optional');
+      }
+      if (TITLE_FIELDS[id]) { titleField(sheet, f, label, box); return; }
+      f.classList.add('is-row');
+      label.classList.add('frow-label');
+      label.insertAdjacentHTML('beforebegin', '<span class="frow-ico">' + icon(FIELD_ICON[id] || 'edit') + '</span>');
+      if (PCT_FIELDS[id]) box.insertAdjacentHTML('afterend', '<span class="frow-suffix">%</span>');
+      if (box.tagName === 'SELECT') selectChips(f, label, box);
+      else if (box.type === 'date') dateChips(f, label, box);
+    });
+    sheet.querySelectorAll('.field-inline:not(.is-row)').forEach(function (f) {
+      var sw = f.querySelector('[data-sw]');
+      f.classList.add('is-row', 'frow-switch');
+      f.insertAdjacentHTML('afterbegin', '<span class="frow-ico">' + icon(SWITCH_ICON[sw && sw.dataset.sw] || 'check') + '</span>');
+      // VoiceOver reads the switch with its row's words ("It's graded, on").
+      var words = f.querySelector(':scope > span:not(.frow-ico)');
+      if (sw && words && !sw.hasAttribute('aria-label')) {
+        var sub = words.querySelector('small');
+        sw.setAttribute('aria-label', Array.prototype.filter.call(words.childNodes, function (n) { return n.nodeType === 3; }).map(function (n) { return n.nodeValue; }).join('').trim());
+        if (sub) { sub.id = sub.id || 'swd-' + sw.dataset.sw; sw.setAttribute('aria-describedby', sub.id); }
+      }
+    });
+    // Rows next to each other share one card.
+    sheet.querySelectorAll('.is-row').forEach(function (r) {
+      if (r.parentNode.classList.contains('fgroup') || r.contains(active)) return;
+      var g = document.createElement('div');
+      g.className = 'fgroup';
+      r.parentNode.insertBefore(g, r);
+      for (var n = r; n && n.classList && n.classList.contains('is-row') && !n.contains(active);) { var next = n.nextElementSibling; g.appendChild(n); n = next; }
+    });
+    // Weights in a list of categories get their "%".
+    sheet.querySelectorAll('.edit-row [data-f="weight"]:not(.has-pct)').forEach(function (w) {
+      w.classList.add('has-pct');
+      if (w.getAttribute('placeholder') === '%') w.setAttribute('placeholder', '');
+      w.parentNode.classList.add('has-pct');
+      w.insertAdjacentHTML('afterend', '<span class="er-pct" aria-hidden="true">%</span>');
+    });
+    sheet.querySelectorAll('.danger-zone .text-btn-danger:not(.has-ico)').forEach(function (b) {
+      b.classList.add('has-ico');
+      b.insertAdjacentHTML('afterbegin', icon('trash'));
+    });
+  }
+  // The main name, typed straight into a big title (like Reminders), with the course under it.
+  function titleField(sheet, f, label, box) {
+    f.classList.add('ftitle');
+    box.classList.add('ftitle-in');
+    box.setAttribute('aria-label', label.textContent.trim());
+    label.classList.add('sr-only');
+    var sub = f.getAttribute('data-sub'), from = f.getAttribute('data-sub-from');
+    if (sub == null && !from) return;
+    // A course name stays as typed; a term's name ("Semester 3") is the app's and gets translated.
+    f.insertAdjacentHTML('beforeend', '<div class="ftitle-sub"><i aria-hidden="true"></i><span' + (f.hasAttribute('data-sub-user') ? ' translate="no"' : '') + '></span></div>');
+    var line = f.querySelector('.ftitle-sub');
+    function show() {
+      var t = sub;
+      if (from) { var sel = sheet.querySelector('#' + from); t = sel && sel.value ? sel.options[sel.selectedIndex].textContent : ''; }
+      line.querySelector('span').textContent = f.hasAttribute('data-sub-user') ? t || '' : I.tr(t || '');
+      line.classList.toggle('hidden', !t);
+    }
+    if (from) sheet.addEventListener('change', function (e) { if (e.target.id === from) show(); });
+    show();
+  }
+  function chipLabel(f, label) {
+    var span = document.createElement('span');
+    span.className = label.className;
+    span.id = 'lb-' + label.getAttribute('for');
+    span.textContent = label.textContent;
+    label.replaceWith(span);
+    f.classList.add('frow-chips');
+    var box = document.createElement('div');
+    box.className = 'chips-scroll';
+    box.setAttribute('role', 'radiogroup');
+    box.setAttribute('aria-labelledby', span.id);
+    f.appendChild(box);
+    return box;
+  }
+  function markChips(box, v) {
+    var on = null;
+    box.querySelectorAll('.fchip[data-v]').forEach(function (b) {
+      var is = b.dataset.v === v;
+      b.classList.toggle('is-on', is);
+      b.setAttribute('aria-checked', String(is));
+      if (is) on = b;
+    });
+    return on;
+  }
+  // A menu as chips. The menu stays (hidden) and gets a change event, so the sheet's code is the same.
+  function selectChips(f, label, sel) {
+    var box = chipLabel(f, label);
+    sel.classList.add('chip-src');
+    sel.tabIndex = -1;
+    sel.setAttribute('aria-hidden', 'true');
+    var keep = sel.getAttribute('translate') === 'no';
+    function draw() {
+      box.innerHTML = Array.prototype.map.call(sel.options, function (o) {
+        var none = o.value === '', m = o.textContent.match(/^(.*) \(([\d.]+%)\)$/);
+        var t = none ? icon('none') + '<span translate="no">' + (I.getLang() === 'es' ? 'Ninguna' : 'None') + '</span>' : m ? '<span' + (keep ? ' translate="no"' : '') + '>' + esc(m[1]) + '</span><span class="sr-only">, </span><small>' + m[2] + '</small>'
+          : '<span' + (keep || o.getAttribute('translate') === 'no' ? ' translate="no"' : '') + '>' + esc(o.textContent) + '</span>';
+        return '<button type="button" class="fchip' + (none ? ' is-none' : '') + '" role="radio" data-v="' + esc(o.value) + '">' + t + '</button>';
+      }).join('');
+      markChips(box, sel.value);
+    }
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('.fchip');
+      if (!b || sel.value === b.dataset.v) return;
+      sel.value = b.dataset.v;
+      markChips(box, sel.value);
+      chipIntoView(b);
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    new MutationObserver(draw).observe(sel, { childList: true });
+    draw();
+    setTimeout(function () { var on = box.querySelector('.is-on'); if (on) chipIntoView(on, true); }, 30);
+  }
+  function chipIntoView(b, now) {
+    var box = b.parentNode, l = b.offsetLeft - 16, r = b.offsetLeft + b.offsetWidth + 16 - box.clientWidth;
+    var to = box.scrollLeft > l || r > l ? l : box.scrollLeft < r ? r : null;
+    if (to !== null) box.scrollTo({ left: Math.max(0, to), behavior: now || reducedMotion() ? 'auto' : 'smooth' });
+  }
+  function dayKeyIn(n) {
+    var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n);
+    var p = function (x) { return (x < 10 ? '0' : '') + x; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  // A date as chips: No date, Today, Tomorrow, the next days, and a calendar chip for any other day
+  // (the real date box sits invisibly over it, so a tap opens the iPhone's own date picker).
+  function dateChips(f, label, inp) {
+    var box = chipLabel(f, label);
+    var days = [{ v: '', t: icon('none') + '<span>No date</span>', none: true }];
+    for (var i = 0; i < 7; i++) {
+      var k = dayKeyIn(i);
+      days.push({ v: k, t: '<span>' + esc(i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : relDay(k)) + '</span>' });
+    }
+    box.innerHTML = days.map(function (d) {
+      return '<button type="button" class="fchip' + (d.none ? ' is-none' : '') + '" role="radio" data-v="' + d.v + '">' + d.t + '</button>';
+    }).join('') + '<span class="fchip fchip-cal">' + icon('cal') + '<span class="fchip-cal-t" translate="no"></span></span>';
+    var cal = box.querySelector('.fchip-cal');
+    inp.classList.add('is-chipped');
+    inp.setAttribute('aria-label', 'Choose a date');
+    cal.appendChild(inp);
+    function mark() {
+      var on = markChips(box, inp.value);
+      var other = !on && !!inp.value;
+      cal.classList.toggle('is-on', other);
+      cal.querySelector('.fchip-cal-t').textContent = other ? formatDate(inp.value) : '';
+      if (on || other) chipIntoView(on || cal);
+    }
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('.fchip[data-v]');
+      if (!b) {
+        if (e.target === inp && inp.showPicker) try { inp.showPicker(); } catch (x) { /* the tap opens it */ }
+        return;
+      }
+      if (inp.value === b.dataset.v) return;
+      inp.value = b.dataset.v;
+      mark();
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    inp.addEventListener('input', mark);
+    inp.addEventListener('change', mark);
+    mark();
+    setTimeout(function () { var on = box.querySelector('.is-on'); if (on) chipIntoView(on, true); }, 30);
+  }
+  // Shows or hides a row with a short slide (a row appearing when a choice makes it matter).
+  function slideRow(el, show) {
+    if (!el || el.classList.contains('hidden') === !show) return;
+    if (reducedMotion()) { el.classList.toggle('hidden', !show); return; }
+    clearTimeout(el._slide);
+    if (show) {
+      el.classList.remove('hidden', 'is-leaving');
+      el.classList.add('is-arriving');
+      el._slide = setTimeout(function () { el.classList.remove('is-arriving'); }, 420);
+    } else {
+      el.style.height = el.offsetHeight + 'px';
+      void el.offsetHeight;
+      el.classList.add('is-leaving');
+      el.style.height = '0px';
+      el._slide = setTimeout(function () { el.classList.add('hidden'); el.classList.remove('is-leaving'); el.style.height = ''; }, 260);
+    }
+  }
+
+  // A sheet that opens ready to type. In the iPhone app the box gets focus right away, so the
+  // keyboard starts at once and the sheet rises with it in one motion (native/keyboard.js holds
+  // the sheet until the keyboard moves). On the website it waits for the sheet to arrive.
+  function focusOnOpen(el, after, webDelay) {
+    if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) { el.focus({ preventScroll: true }); if (after) after(); }
+    else setTimeout(function () { el.focus(); if (after) after(); }, webDelay || 350);
   }
   function q(bd, sel) { return bd.querySelector(sel); }
   function val(bd, sel) { var n = q(bd, sel); return n ? n.value : ''; }
@@ -3165,7 +3678,7 @@
     var kind = o.kind && !SY().isMx ? o.kind : null;
     var shown = !isNum(o.value) ? '' : kind === 'grade' ? sc(o.value, 4) : kind === 'points' ? ptsTxt(o.value, 4) : G.fmtNum(o.value, 4);
     openSheet('<h2>' + esc(o.title) + '</h2>' + (o.text ? '<p class="sheet-text">' + esc(o.text) + '</p>' : '') +
-      '<div class="field"><input type="text" inputmode="' + (kind === 'grade' && SY().letters ? 'text' : 'decimal') + '" autocorrect="off" autocapitalize="characters" spellcheck="false" id="numIn" value="' + esc(shown) + '" placeholder="' + esc(o.placeholder || '') + '"></div>' +
+      '<div class="field"><label for="numIn">' + esc(o.label || o.title) + '</label><input type="text" inputmode="' + (kind === 'grade' && SY().letters ? 'text' : 'decimal') + '" autocorrect="off" autocapitalize="characters" spellcheck="false" id="numIn" value="' + esc(shown) + '" placeholder="' + esc(o.placeholder || '') + '"></div>' +
       '<div class="field-error" data-main></div><div class="sheet-actions">' + (o.allowEmpty && isNum(o.value) ? '<button class="btn" data-act="clear">' + esc(o.clearLabel || 'Clear') + '</button>' : '<button class="btn" data-act="cancel">Cancel</button>') +
       '<button class="btn btn-primary" data-act="save">Save</button></div>', function (bd) {
       bd._acts.cancel = function () { closeSheet(bd); };
@@ -3204,7 +3717,7 @@
       '<div class="field"><label for="tYear">Year <span class="opt">optional</span></label><input type="text" inputmode="numeric" id="tYear" value="' + (t.year || '') + '"></div></div>' +
       '<div class="field"><label for="tDates">Dates <span class="opt">optional</span></label><input type="text" id="tDates" maxlength="40" placeholder="' + esc(datesExample(t.kind, t.year)) + '" value="' + esc(t.dates) + '"></div>' +
       '<div class="field"><label for="tLabel">Name <span class="opt">optional</span></label><input type="text" id="tLabel" maxlength="40" placeholder="' + esc(termLabel({ kind: t.kind, number: t.number, year: t.year })) + '" value="' + esc(t.label) + '"></div>' +
-      '<div class="field"><label for="tPlanned">Planned courses <span class="opt">optional</span></label><input type="text" inputmode="numeric" id="tPlanned" placeholder="For a future term" value="' + (t.planned || '') + '">' +
+      '<div class="field"><label for="tPlanned">Planned courses <span class="opt">optional</span></label><input type="text" inputmode="numeric" id="tPlanned" placeholder="Optional" value="' + (t.planned || '') + '">' +
       '<p class="field-hint">For terms you haven’t started: how many courses you expect. They count at ' + sc(assumed()) + ' in projections until you add them.</p></div>' +
       '<div class="field-error" data-main></div>' +
       (isNew ? '' : '<div class="btn-row" style="margin-top:0"><button class="btn btn-sm" data-act="earlier">Move earlier</button><button class="btn btn-sm" data-act="later">Move later</button></div>') +
@@ -3297,7 +3810,7 @@
     var termCourses = isNew && c.termId ? coursesOf(c.termId) : [];
     var finished = isNew && (opts.finished != null ? opts.finished : termCourses.length > 0 && termCourses.every(isFinal));
     var html = '<h2>' + (isNew ? 'New course' : 'Edit course') + '</h2>' +
-      '<div class="field"><label for="cName">Course name</label><input type="text" id="cName" maxlength="60" autocomplete="off" placeholder="Statistics" value="' + esc(c.name) + '"></div>' +
+      '<div class="field"' + (terms.length > 1 || !isNew ? ' data-sub-from="cTerm"' : (terms.length ? ' data-sub="' + esc(termLabel(terms[0])) + '"' : '')) + '><label for="cName">Course name</label><input type="text" id="cName" maxlength="60" autocomplete="off" placeholder="Statistics" value="' + esc(c.name) + '"></div>' +
       '<div class="field"><label for="cProf">Professor <span class="opt">optional</span></label><input type="text" id="cProf" maxlength="60" autocomplete="off" value="' + esc(c.professor) + '"></div>' +
       (terms.length > 1 || !isNew ? '<div class="field"><label for="cTerm">Term</label><select id="cTerm">' + terms.map(function (t) { return '<option value="' + t.id + '"' + (t.id === c.termId ? ' selected' : '') + '>' + esc(termLabel(t)) + '</option>'; }).join('') + '</select></div>' : '') +
       (SY().credits ? '<div class="field"><label for="cCredits">Credits <span class="opt">optional</span></label><input type="text" inputmode="decimal" id="cCredits" autocomplete="off" placeholder="' + G.fmtNum(SY().defCredits, 2) + '" value="' + (isNum(c.credits) ? G.fmtNum(c.credits, 2) : '') + '"><p class="field-hint">Empty counts as ' + G.fmtNum(SY().defCredits, 2) + '. Your ' + avgWord() + ' weighs each course by its credits.</p></div>' : '') +
@@ -3407,7 +3920,7 @@
         if (!weights.length) { node.textContent = ''; return; }
         var tot = weights.reduce(function (a, b) { return a + b; }, 0);
         var left = 100 - tot;
-        node.textContent = 'Total ' + G.fmtNum(tot) + '%' + (Math.abs(left) < 0.01 ? '' : left > 0 ? ' · ' + G.fmtNum(left) + '% left to assign' : ' · over 100%');
+        node.innerHTML = '<span>Total ' + G.fmtNum(tot) + '%</span>' + (Math.abs(left) < 0.01 ? '' : '<span class="sum-pill">' + (left > 0 ? G.fmtNum(left) + '% left' : 'over 100%') + '</span>');
         node.classList.toggle('is-off', Math.abs(left) >= 0.01);
       }
       if (q(bd, '#newCatRows')) {
@@ -3448,7 +3961,7 @@
         return { cats: out };
       }
       sync();
-      if (isNew) setTimeout(function () { q(bd, '#cName').focus(); }, 350);
+      if (isNew) focusOnOpen(q(bd, '#cName'));
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts['save-another'] = function () { save(true); };
       bd._acts.save = function () { save(false); };
@@ -3473,7 +3986,7 @@
           if (isNum(cr)) done.credits = cr;
           data.courses.push(done);
           closeSheet(bd);
-          commit(name + ((SY().isMx ? Math.round(fin) === fin : G.onStep(fin)) ? '' : ' · ' + rawTxt(fin, threshold)));
+          commit([name, (SY().isMx ? Math.round(fin) === fin : G.onStep(fin)) ? null : rawTxt(fin, threshold)]);
           if (another) setTimeout(function () { courseSheet(null, termPick, { finished: true }); }, 250);
           return;
         }
@@ -3631,7 +4144,7 @@
     openSheet(html, function (bd) {
       var box = q(bd, '#noteText');
       box.value = c.note ? c.note.text : '';
-      setTimeout(function () { box.focus(); if (c.note) box.setSelectionRange(box.value.length, box.value.length); }, 60);
+      focusOnOpen(box, function () { if (c.note) box.setSelectionRange(box.value.length, box.value.length); }, 60);
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts.save = function () {
         var text = box.value.replace(/\s+$/, '');
@@ -3811,11 +4324,13 @@
     });
     var curId = rem && rem.courseId && courseById(rem.courseId) ? rem.courseId : '';
     if (curId && courses.indexOf(courseById(curId)) < 0) courses.push(courseById(curId));
-    var graded = isNew;
+    // "It's graded" only matters with a course: it slides in when one is picked (on, for a new
+    // reminder) and slides away, switched off, when the course goes back to None.
+    var graded = false;
     var html = '<h2>' + (isNew ? 'Quick reminder' : 'Edit reminder') + '</h2>' +
-      '<div class="field"><label for="rText">What</label><input type="text" id="rText" maxlength="200" autocomplete="off" placeholder="Turn in essay" value="' + esc(rem ? rem.text : '') + '" translate="no"></div>' +
-      '<div class="field"><label for="rDate">Date <span class="opt">optional</span></label><input type="date" id="rDate" value="' + (rem && rem.date || '') + '"></div>' +
-      '<div class="field"><label for="rCourse">Course <span class="opt">optional</span></label><select id="rCourse">' +
+      '<div class="field" data-sub-user data-sub-from="rCourse"><label for="rText">What</label><input type="text" id="rText" maxlength="200" autocomplete="off" placeholder="Turn in essay" value="' + esc(rem ? rem.text : '') + '" translate="no"></div>' +
+      '<div class="field"><label for="rDate">When</label><input type="date" id="rDate" value="' + (rem && rem.date || '') + '"></div>' +
+      '<div class="field"><label for="rCourse">Course</label><select id="rCourse">' +
         '<option value="">No course</option>' +
         courses.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === curId ? ' selected' : '') + ' translate="no">' + esc(c.name) + '</option>'; }).join('') +
       '</select></div>' +
@@ -3829,11 +4344,17 @@
     openSheet(html, function (bd) {
       function course() { var id = val(bd, '#rCourse'); return id ? courseById(id) : null; }
       function canGrade(c) { return c && c.mode === 'weighted' && c.categories.length > 0; }
-      function sync() {
+      var prevC = course(), sw = q(bd, '[data-sw="r-graded"]');
+      function sync(first) {
         var c = course(), g = canGrade(c);
-        q(bd, '#rGradedField').classList.toggle('hidden', !g);
+        if (!c && graded) graded = false;
+        if (c && !prevC && isNew) graded = true;
+        prevC = c;
+        sw.checked = graded;
+        if (first) q(bd, '#rGradedField').classList.toggle('hidden', !g); else slideRow(q(bd, '#rGradedField'), g);
         var cats = g ? c.categories : [];
-        q(bd, '#rCatField').classList.toggle('hidden', !(g && graded && cats.length > 1));
+        var showCat = g && graded && cats.length > 1;
+        if (first) q(bd, '#rCatField').classList.toggle('hidden', !showCat); else slideRow(q(bd, '#rCatField'), showCat);
         var sel = q(bd, '#rCat');
         if (sel.dataset.course !== (c ? c.id : '')) {
           sel.dataset.course = c ? c.id : '';
@@ -3841,12 +4362,12 @@
         }
         q(bd, '#rDateHint').classList.toggle('hidden', !(g && graded && !val(bd, '#rDate')));
       }
-      q(bd, '#rCourse').addEventListener('change', sync);
-      q(bd, '#rDate').addEventListener('input', sync);
-      q(bd, '#rDate').addEventListener('change', sync);
+      q(bd, '#rCourse').addEventListener('change', function () { sync(); });
+      q(bd, '#rDate').addEventListener('input', function () { sync(); });
+      q(bd, '#rDate').addEventListener('change', function () { sync(); });
       bd._sws['r-graded'] = function (on) { graded = on; sync(); };
-      sync();
-      if (isNew) setTimeout(function () { q(bd, '#rText').focus(); }, 350);
+      sync(true);
+      if (isNew) focusOnOpen(q(bd, '#rText'));
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts.save = function () {
         var text = val(bd, '#rText').trim();
@@ -3858,7 +4379,7 @@
           cat.items.push({ id: S.uid('i'), name: text, status: 'pending', done: false, score: null, points: null, max: null, date: date, weight: null, adjustments: [] });
           if (rem) data.reminders = reminders().filter(function (r) { return r !== rem; });
           closeSheet(bd);
-          commit(text + ' · pending');
+          commit([text, 'pending']);
           return;
         }
         if (rem) { rem.text = text; rem.date = date; rem.courseId = c ? c.id : null; }
@@ -3920,15 +4441,15 @@
     var share = shareHint(c, cat, isNew);
     var moreOpen = isNum(it.weight) || it.adjustments.length > 0;
     var html = '<h2>' + (isNew ? 'New item' : 'Edit item') + '</h2>' +
-      '<div class="field"><label for="iName">Name' + (isNew ? ' <span class="opt">optional</span>' : '') + '</label><input type="text" id="iName" class="is-suggested" maxlength="60" autocomplete="off" placeholder="' + esc(suggestName(cat)) + '" value="' + esc(it.name) + '"></div>' +
+      '<div class="field" data-sub-user data-sub="' + esc(c.name) + '"><label for="iName">Name</label><input type="text" id="iName" class="is-suggested" maxlength="60" autocomplete="off" placeholder="' + esc(suggestName(cat)) + '" value="' + esc(it.name) + '"></div>' +
       (c.categories.length > 1 ? '<div class="field"><label for="iCat">Category</label><select id="iCat">' + c.categories.map(function (g) { return '<option value="' + g.id + '"' + (g.id === cat.id ? ' selected' : '') + '>' + esc(g.name) + ' (' + G.fmtNum(g.weight) + '%)</option>'; }).join('') + '</select></div>' : '') +
-      '<div class="field">' + segHTML('i-status', [{ val: 'graded', label: 'Graded' }, { val: 'pending', label: 'Pending' }], status) + '</div>' +
+      '<div class="field">' + segHTML('i-status', [{ val: 'graded', label: icon('check') + '<span>Graded</span>' }, { val: 'pending', label: icon('clock') + '<span>Pending</span>' }], status) + '</div>' +
       '<div class="field-inline" id="doneField"><span>Done, waiting for grade<small style="display:block;color:var(--ink-soft);font-size:.8rem">Checked off in Coming up</small></span>' + switchHTML('i-done', !!it.done) + '</div>' +
       '<div class="field" id="scoreField"><label for="iScore">Grade</label><input type="text" id="iScore" inputmode="' + gradeMode() + '" autocorrect="off" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="' + esc(gradePH()) + '" value="' + esc(scoreText) + '"><p class="field-hint" id="scoreHint">' + esc(gradeHint()) + '</p></div>' +
       '<div class="field"><label for="iDate">Date <span class="opt">optional</span></label><input type="date" id="iDate" value="' + (it.date || '') + '"></div>' +
       moreToggleHTML('i-more', '', moreOpen) +
       '<div id="iMore"' + (moreOpen ? '' : ' class="hidden"') + '>' +
-      '<div class="field"><label for="iWeight">Custom weight % <span class="opt">optional</span></label><input type="text" id="iWeight" inputmode="decimal" placeholder="' + esc(share) + '" value="' + (isNum(it.weight) ? it.weight : '') + '">' +
+      '<div class="field"><label for="iWeight">Weight</label><input type="text" id="iWeight" inputmode="decimal" placeholder="' + esc(share) + '" value="' + (isNum(it.weight) ? it.weight : '') + '">' +
       '<p class="field-hint">Leave empty to split the category equally. A custom weight is a % of the whole course, like 30 for an exam worth 30%.</p></div>' +
       '<div class="sheet-section">Bonus points and adjustments</div>' + adjEditorHTML(adj) + '</div>' +
       '<div class="field-error" data-main></div>' +
@@ -3959,7 +4480,7 @@
       });
       sync(); preview();
       wireAdjEditor(bd, adj);
-      if (isNew) setTimeout(function () { q(bd, '#iName').focus(); }, 350);
+      if (isNew) focusOnOpen(q(bd, '#iName'));
       function save(another) {
         var name = val(bd, '#iName').trim() || q(bd, '#iName').placeholder;
         var parsed = null;
@@ -3983,7 +4504,7 @@
         if (found && newCat !== found.cat) found.cat.items = found.cat.items.filter(function (x) { return x !== target; });
         if (!found || newCat !== found.cat) newCat.items.push(target);
         closeSheet(bd);
-        commit(name + ' · ' + (status === 'pending' ? 'pending' : itemGradeTxt(target)), status === 'graded' ? 'grade' : null);
+        commit([name, status === 'pending' ? 'pending' : itemGradeTxt(target)], status === 'graded' ? 'grade' : null);
         if (another) setTimeout(function () { itemSheet(c, null, newCat.id); }, 200);
       }
       bd._acts.save = function () { save(false); };
@@ -4032,7 +4553,7 @@
       var exp = expText(r.expected, th);
       var notes = finalsNotes(c, r);
       return '<div class="fg-row" data-id="' + c.id + '"><div class="fg-main"><span class="row-title">' + esc(c.name) + '</span>' +
-        '<span class="row-sub">Expected ' + exp + (notes.length ? ' · ' + esc(notes.join(', ')) : '') + '</span></div>' +
+        '<span class="row-sub">Expected ' + exp + notes.map(function (n) { return chip(n); }).join('') + '</span></div>' +
         '<div class="fg-end"><input class="fg-in" type="text" inputmode="' + gradeMode() + '" autocorrect="off" autocapitalize="characters" spellcheck="false" autocomplete="off" enterkeyhint="next" placeholder="' + (isNum(r.expectedFinal) ? finTxt(r.expectedFinal) : '') + '" aria-label="Official final for ' + esc(c.name) + '"><span class="fg-fin" aria-live="polite"></span></div></div>';
     }).join('');
     var done = already.length ? '<div class="sheet-section">Already final</div><div class="fg-done">' + already.map(function (c) {
@@ -4507,7 +5028,7 @@
         list.splice(at, 1);
         persist();
         slideRows(rem.id, renderAll);
-        showUndo(rem.text + ' · done', function () { reminders().splice(Math.min(at, reminders().length), 0, rem); persist(); slideRows(rem.id, renderAll); });
+        showUndo(rem.text + ', done', function () { reminders().splice(Math.min(at, reminders().length), 0, rem); persist(); slideRows(rem.id, renderAll); });
       }, reducedMotion() ? 0 : 380);
     },
     'toggle-upcoming': function () { ui.showAllUpcoming = !ui.showAllUpcoming; renderTab('overview'); },
@@ -4524,7 +5045,7 @@
         ui.justChecked = null;
       }
       set(!it.done);
-      showUndo(it.done ? it.name + ' · pending grade' : it.name + ' · not done yet', function () { set(!it.done); });
+      showUndo(it.done ? it.name + ', pending grade' : it.name + ', not done yet', function () { set(!it.done); });
     },
     'grade-bar': function (el, e) {
       // Already opened by the finger lifting (see wireGradeBars); a click from a mouse or
@@ -4577,7 +5098,7 @@
       c.absences.count++;
       commit();
       var a = c.absences;
-      showUndo('Absence added · ' + (isNum(a.limit) ? a.count + ' of ' + a.limit : a.count + ' so far'), function () { if (a.count > 0) a.count--; commit(); });
+      showUndo('Absence added, ' + (isNum(a.limit) ? a.count + ' of ' + a.limit : a.count + ' so far'), function () { if (a.count > 0) a.count--; commit(); });
     },
     'abs-minus': function () { var c = currentCourse(); if (!c || !c.absences || !c.absences.count) return; c.absences.count--; commit(); },
     'recap-best': function (el) {
@@ -4595,12 +5116,12 @@
     'edit-posted': function () {
       var c = currentCourse(); if (!c) return;
       numberSheet({ title: 'Official final grade', text: 'Once the school posts the grade, enter it here (as posted, e.g. ' + postedExamples() + '). It replaces the calculation and marks the course finished.', value: c.posted, min: 0, max: 10, kind: 'grade', allowEmpty: true, clearLabel: 'Remove',
-        onSave: function (v) { c.posted = v; if (v !== null) c.done = true; commit(v !== null ? 'Official grade · ' + postedTxt(c) : 'Official grade removed', v !== null ? 'final' : null); } });
+        onSave: function (v) { c.posted = v; if (v !== null) c.done = true; commit(v !== null ? ['Official grade', postedTxt(c)] : 'Official grade removed', v !== null ? 'final' : null); } });
     },
     'edit-credits': function () {
       var c = currentCourse(); if (!c) return;
       numberSheet({ title: 'Credits', text: 'How many credits this course is worth. Your GPA weighs each course by its credits.', value: c.credits, min: 0.5, max: 99, allowEmpty: true, clearLabel: 'Use ' + G.fmtNum(SY().defCredits, 2), placeholder: G.fmtNum(SY().defCredits, 2),
-        onSave: function (v) { if (v === null) delete c.credits; else c.credits = v; commit(c.name + ' · ' + plural(G.courseWeight(c), 'credit')); } });
+        onSave: function (v) { if (v === null) delete c.credits; else c.credits = v; commit([c.name, plural(G.courseWeight(c), 'credit')]); } });
     },
     'delete-course': function () {
       var c = currentCourse(); if (!c) return;
@@ -4701,7 +5222,7 @@
   };
 
   document.addEventListener('click', function (e) {
-    if (Date.now() - holdFiredAt < 700 && e.target.closest('.up-open')) { e.preventDefault(); e.stopPropagation(); return; }
+    if (Date.now() - holdFiredAt < 700 && e.target.closest('[data-hold]')) { e.preventDefault(); e.stopPropagation(); return; }
     if (document.querySelector('.gb-pop') && !e.target.closest('.gb-pop, [data-act="grade-bar"]')) closeGradePop();
     var tipTarget = e.target.closest('.chart [data-tip]');
     document.querySelectorAll('.chart-tip').forEach(function (t) { if (!tipTarget || t.parentNode !== tipTarget.closest('.chart')) t.remove(); });
@@ -4856,6 +5377,13 @@
   // being edited there is pulled out from under it; the caller tries again later.
   window.AceApp = {
     getData: function () { return data; },
+    // The iPhone app hands over its real version (from the app itself) once it's known.
+    setVersion: function (v) {
+      if (!v || v === APP_VERSION) return;
+      APP_VERSION = String(v);
+      var el = document.querySelector('.about-version');
+      if (el) el.textContent = 'Version ' + APP_VERSION;
+    },
     applyData: function (d) {
       if (document.querySelector('.sheet-backdrop')) return false;
       data = d;
