@@ -2598,10 +2598,11 @@
     var label = isFinal(c) ? 'Final grade' : (r.estimate ? 'Estimate' : 'Expected final');
     var headChips = (c.professor ? '<span class="head-chip"><span class="head-ico head-initials" aria-hidden="true">' + esc(initials(c.professor)) + '</span><span translate="no">' + esc(c.professor) + '</span></span>' : '') +
       (term ? '<span class="head-chip"><span class="head-ico">' + icon('cal') + '</span><span>' + esc(termLabel(term)) + '</span></span>' : '');
-    h += '<div class="page-head course-head"><div class="ch-main"><h2>' + esc(c.name) + '</h2></div>' +
-      '<div class="ch-grade"><div class="big-label">' + label + '</div>' +
-      (isNum(r.raw) ? gradeHTML(c, r, 'pair-head' + (r.estimate ? ' is-est' : '') + (isFinal(c) ? ' is-final' : ''), 'raw') : '<div class="ch-none">–</div>') + '</div></div>' +
-      (headChips ? '<div class="head-chips">' + headChips + '</div>' : '');
+    // Name, then who and when, then the grade on its own line (the 1.1.3 big pill).
+    h += '<div class="page-head course-head"><h2>' + esc(c.name) + '</h2>' +
+      (headChips ? '<div class="head-chips">' + headChips + '</div>' : '') + '</div>';
+    h += '<div class="big-grade"><div class="big-label">' + label + '</div>' +
+      (isNum(r.raw) ? gradeHTML(c, r, 'pair-lg' + (r.estimate ? ' is-est' : '') + (isFinal(c) ? ' is-final' : ''), 'raw') : '<div class="hero-empty" style="color:var(--ink-soft)">No grades yet</div>') + '</div>';
     h += '<div class="chips">' + (c.rounding.unconfirmed ? '<span class="chip chip-warn">' + icon('alert') + esc(ruleText(t)) + '<span class="sr-only">, unconfirmed</span></span>' : chip(ruleText(t), 'line')) +
       (G.hasAltGrading(c) ? chip('Grading unconfirmed', 'warn') : '') +
       (r.estimate ? chip('Estimate', 'warn') : '') + (isFinal(c) ? chip('Final', 'good') : '') + (!c.counts ? chip(SY().gpa ? 'Not counted in GPA' : 'Not counted in average') : '') + '</div>';
@@ -3078,9 +3079,9 @@
       '<div class="course-pane' + (tab === 'forecast' ? '' : ' hidden') + '" data-pane="forecast">' + forecast + '</div>';
   }
 
-  // A small calendar tile: month on top (red only within the next 7 days), the day big.
+  // A small calendar tile: month on top (red only within the next 7 days), the day big. Nothing when there is no date.
   function dateTileHTML(key) {
-    if (!key) return '<span class="date-tile is-none" aria-hidden="true"></span>';
+    if (!key) return '';  // no date: no tile at all
     var p = key.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]), dd = dayDiff(key);
     var mon = d.toLocaleDateString(dateLocale(), { month: 'short' }).replace('.', '');
     return '<span class="date-tile' + (dd >= 0 && dd <= 7 ? ' is-soon' : '') + '" translate="no"><b aria-hidden="true">' + esc(mon) + '</b><span aria-hidden="true">' + p[2].replace(/^0/, '') + '</span>' +

@@ -1326,18 +1326,7 @@ a.btn { text-decoration: none; }
 .head-ico .icon { width: 15px; height: 15px; stroke-width: 2; }
 .head-initials { font-size: 0.68rem; font-weight: 750; letter-spacing: 0.02em; }
 /* course head: name and chips on the left, the grade big in red on the right */
-.course-head { display: flex; align-items: flex-start; gap: 0.9rem; }
-.course-head .ch-main { flex: 1; min-width: 0; }
 .course-head h2 { overflow-wrap: anywhere; }
-.ch-grade { flex-shrink: 0; text-align: right; display: flex; flex-direction: column; align-items: flex-end; padding-top: 0.15rem; }
-.ch-grade .big-label { font-size: 0.66rem; margin-bottom: 0.1rem; white-space: nowrap; }
-.ch-none { font-size: 2.4rem; font-weight: 700; color: var(--ink-mute); line-height: 1; }
-.pair-head { flex-direction: column-reverse; align-items: flex-end; gap: 0.1rem; }
-.pair-head .pair-arrow { display: none; }
-.pair-head .fin { background: none !important; padding: 0; min-width: 0; font-size: 2.9rem; font-weight: 780; letter-spacing: -0.035em; line-height: 1; color: var(--accent); }
-.pair-head.is-est .fin { color: var(--warn); }
-.pair-head .raw { font-size: 0.95rem; font-weight: 600; color: var(--ink-soft); }
-.pair-head.is-final .fin::after { content: ''; display: inline-block; width: 0.32em; height: 0.32em; margin-left: 0.08em; border-radius: 50%; background: var(--accent); vertical-align: 0.9em; }
 .chip .icon { width: 13px; height: 13px; stroke-width: 2.2; }
 .proj-edit { width: 12px; height: 12px; margin-left: 0.3rem; vertical-align: -1px; stroke-width: 2; color: var(--accent); }
 /* grades in a course: date tile, weight pill */
@@ -1346,7 +1335,6 @@ a.btn { text-decoration: none; }
 .date-tile b { font-size: 0.56rem; font-weight: 750; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); }
 .date-tile > span[aria-hidden] { font-size: 1.05rem; font-weight: 700; color: var(--ink); margin-top: 0.12rem; font-variant-numeric: tabular-nums; }
 .date-tile.is-soon b { color: var(--accent); }
-.date-tile.is-none { background: none; box-shadow: inset 0 0 0 1.5px var(--line); }
 .w-txt { display: inline-flex; align-items: center; gap: 0.2rem; font-variant-numeric: tabular-nums; }
 .w-custom { width: 11px; height: 11px; stroke-width: 2.2; }
 .w-pill { display: inline-flex; align-items: center; padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--surface-2); color: var(--ink-soft); font-size: 0.8rem; font-weight: 650; }
@@ -1377,7 +1365,6 @@ a.btn { text-decoration: none; }
   .hero-line i, .wi-delta { animation: none; }
 }
 .rc-line > span:first-child { white-space: nowrap; flex-shrink: 0; }
-.course-head + .head-chips { margin-top: 0.35rem; }
 .rt-flex { display: flex; align-items: center; min-width: 0; }
 .rt-flex .rt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-flex .now-pill { flex-shrink: 0; }
