@@ -5,7 +5,7 @@
   var S = window.Store;
   // The App Store version, the one place it's written for the website: bump it with every
   // release (ace-it-ios tests check it matches the app). The app shows its own real version.
-  var APP_VERSION = '1.1.4';
+  var APP_VERSION = '1.1.5';
 
   var data = S.load();
   G.setSystem(data.grading);
@@ -3820,12 +3820,7 @@
         '<p class="field-hint" id="finalHint">As the school posted it. Counts toward your official ' + avgWord() + '.</p></div>' : '') +
       '<div id="planFields"><div class="field"><span class="field-label">How it’s graded</span>' + segHTML('c-mode', [{ val: 'weighted', label: 'Weighted' }, { val: 'single', label: 'Single grade' }], mode) + '</div>' +
       '<div id="weightedFields">' + (isNew ?
-        '<div class="field"><span class="field-label">Categories and weights</span>' +
-        '<div class="edit-row"><span class="edit-row-head">Category</span><span class="edit-row-head">Weight %</span><span></span></div>' +
-        '<div id="newCatRows" class="edit-rows"></div>' +
-        '<button type="button" class="add-row" data-act="add-cat-row" style="border-top:none;padding-left:0"><svg><use href="#sym-plus"/></svg>Add category</button>' +
-        '<div class="sum-line" id="newCatSum"></div>' +
- '<p class="field-hint">You can add items to each category now or later.</p></div>'
+        '<div class="field"><span class="field-label">Categories and weights</span>' + weightsHTML('newWts') + '</div>'
         : '<p class="field-hint" style="margin:-0.4rem 0 1rem">Edit categories from the course screen.</p>') + '</div>' +
       '<div id="singleFields"><p class="field-hint" style="margin:-0.4rem 0 0.8rem">No grades until the end. Enter what you expect; it counts as an estimate.</p>' +
       '<div class="field-trio"><div class="field"><label for="sExp">Expected</label><input type="text" inputmode="' + gradeMode() + '" autocorrect="off" autocapitalize="characters" spellcheck="false" id="sExp" value="' + singleVal(s.expected) + '" placeholder="' + (SY().isMx ? '9' : G.fmtNum(SY().toD(9), SY().stepDec)) + '"></div>' +
@@ -3874,93 +3869,7 @@
       bd._sws['c-finished'] = function (on) { finished = on; sync(); if (on) q(bd, '#cFinal').focus(); };
       if (q(bd, '#cFinal')) q(bd, '#cFinal').addEventListener('input', finalHint);
 
-      // Category rows: a name and a weight per row, + adds another. Each row suggests a name
-      // (in gray): with only a weight typed, that's the name it's saved with.
-      var CAT_EXAMPLES = ['Exams', 'Homework', 'Project', 'Quizzes', 'Participation'].map(inLang);
-      var catRows = [];
-      function nameKey(s) { return s.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
-      // A suggestion no other row has, typed or suggested.
-      function freeHint(me) {
-        var used = {};
-        catRows.forEach(function (r) { if (r !== me) { used[nameKey(r.name)] = true; used[nameKey(r.hint)] = true; used[nameKey(r.own)] = true; } });
-        var ok = CAT_EXAMPLES.filter(function (x) { return !used[nameKey(x)]; })[0];
-        for (var n = catRows.length; !ok; n++) if (!used[nameKey(inLang('Category') + ' ' + n)]) ok = inLang('Category') + ' ' + n;
-        return ok;
-      }
-      function newCatRow() { var r = { name: '', weight: '', hint: '', own: '' }; catRows.push(r); r.own = r.hint = freeHint(r); return r; }
-      newCatRow(); newCatRow();
-      // After typing: a row's own suggestion gives way to another one while a different row has
-      // that name typed ("Exams" on the way to "Exams 2" gives it back), and it turns from gray
-      // to dark once the row has a weight, because now it's the real name.
-      function syncHints() {
-        var nodes = q(bd, '#newCatRows').children;
-        catRows.forEach(function (r, i) {
-          var taken = function (h) { return catRows.some(function (o) { return o !== r && o.name.trim() && nameKey(o.name) === nameKey(h); }); };
-          if (!taken(r.own)) r.hint = r.own; else if (r.hint === r.own || taken(r.hint)) r.hint = freeHint(r);
-          var inp = nodes[i].querySelector('[data-f="name"]');
-          if (inp.placeholder !== r.hint) inp.placeholder = r.hint;
-          inp.classList.toggle('is-suggested', !!String(r.weight).trim());
-        });
-      }
-      function drawCats(focusIndex) {
-        var box = q(bd, '#newCatRows');
-        if (!box) return;
-        box.innerHTML = catRows.map(function (r, i) {
-          return '<div class="edit-row" data-i="' + i + '">' +
-            '<input class="input" data-f="name" value="' + esc(r.name) + '" placeholder="' + esc(r.hint) + '" maxlength="40" autocomplete="off" enterkeyhint="next" aria-label="Category ' + (i + 1) + ' name">' +
-            '<input class="input" data-f="weight" value="' + esc(r.weight) + '" placeholder="%" inputmode="decimal" enterkeyhint="next" aria-label="Category ' + (i + 1) + ' weight">' +
-            '<button type="button" class="mini-btn" data-act="remove-cat-row" data-i="' + i + '" aria-label="Remove category ' + (i + 1) + '"><svg><use href="#sym-close"/></svg></button></div>';
-        }).join('');
-        syncHints();
-        catSum();
-        if (focusIndex != null) { var f = box.querySelectorAll('[data-f="name"]')[focusIndex]; if (f) f.focus(); }
-      }
-      function catSum() {
-        var node = q(bd, '#newCatSum');
-        var weights = catRows.map(function (r) { return num(r.weight); }).filter(function (v) { return v !== null && !isNaN(v); });
-        if (!weights.length) { node.textContent = ''; return; }
-        var tot = weights.reduce(function (a, b) { return a + b; }, 0);
-        var left = 100 - tot;
-        node.innerHTML = '<span>Total ' + G.fmtNum(tot) + '%</span>' + (Math.abs(left) < 0.01 ? '' : '<span class="sum-pill">' + (left > 0 ? G.fmtNum(left) + '% left' : 'over 100%') + '</span>');
-        node.classList.toggle('is-off', Math.abs(left) >= 0.01);
-      }
-      if (q(bd, '#newCatRows')) {
-        q(bd, '#newCatRows').addEventListener('input', function (e) {
-          var row = e.target.closest('.edit-row'); if (!row || !e.target.dataset.f) return;
-          catRows[+row.dataset.i][e.target.dataset.f] = e.target.value;
-          syncHints();
-          if (e.target.dataset.f === 'weight') catSum();
-        });
-        // Return moves on: name -> weight -> next row (a new one after the last).
-        q(bd, '#newCatRows').addEventListener('keydown', function (e) {
-          if (e.key !== 'Enter') return;
-          var row = e.target.closest('.edit-row'); if (!row) return;
-          e.preventDefault();
-          var i = +row.dataset.i;
-          if (e.target.dataset.f === 'name') { row.querySelector('[data-f="weight"]').focus(); return; }
-          if (i === catRows.length - 1) { newCatRow(); drawCats(i + 1); }
-          else q(bd, '#newCatRows').querySelectorAll('[data-f="name"]')[i + 1].focus();
-        });
-        bd._acts['add-cat-row'] = function () { newCatRow(); drawCats(catRows.length - 1); };
-        bd._acts['remove-cat-row'] = function (el) {
-          catRows.splice(+el.dataset.i, 1);
-          if (!catRows.length) newCatRow();
-          drawCats();
-        };
-        drawCats();
-      }
-      function readCats() {
-        var out = [];
-        for (var i = 0; i < catRows.length; i++) {
-          var nm = catRows[i].name.trim(), w = num(catRows[i].weight);
-          if (!nm && w === null) continue;
-          if (!nm) nm = catRows[i].hint;
-          if (w === null) return { error: 'Give ' + nm + ' a weight.' };
-          if (isNaN(w) || w < 0 || w > 100) return { error: 'Weights go from 0 to 100.' };
-          out.push({ name: nm, weight: w });
-        }
-        return { cats: out };
-      }
+      var catEd = isNew ? weightsEditor(bd, q(bd, '#newWts'), [], { onChange: function () { setErr(bd, ''); } }) : null;
       sync();
       if (isNew) focusOnOpen(q(bd, '#cName'));
       bd._acts.cancel = function () { closeSheet(bd); };
@@ -3999,7 +3908,7 @@
         if (mode === 'single' && low !== null && high !== null && low > high) { setErr(bd, 'Low should be below high.'); return; }
         var cats = [];
         if (isNew && mode === 'weighted') {
-          var parsed = readCats();
+          var parsed = catEd.read();
           if (parsed.error) { setErr(bd, parsed.error); return; }
           cats = parsed.cats;
         }
@@ -4056,75 +3965,218 @@
 
   // ---------- categories and weights ----------
 
+  // Common categories as chips: a tap adds one as a row and the chip turns red with a check;
+  // another tap takes the row away. "Other" adds a row you name yourself. Every row has a clear
+  // % box; while one box is left empty it shows what's left in gray, and a tap fills it in.
+  // A big total sits underneath. Names stay exactly as typed; a chip is "on" when a row has its
+  // name in either language, so existing courses show their own categories as chips too.
+  var CAT_CHIPS = [
+    { en: 'Exams', es: 'Exámenes' }, { en: 'Tasks', es: 'Actividades' }, { en: 'Homework', es: 'Tareas' },
+    { en: 'Participation', es: 'Participación' }, { en: 'Projects', es: 'Proyectos' },
+    { en: 'Final project', es: 'Proyecto final' }, { en: 'Final exam', es: 'Examen final' }];
+  function catKey(s) { return String(s == null ? '' : s).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' '); }
+  function chipOf(name) {
+    var k = catKey(name);
+    return k ? CAT_CHIPS.filter(function (ch) { return catKey(ch.en) === k || catKey(ch.es) === k; })[0] || null : null;
+  }
+  function chipName(ch) { return I.getLang() === 'es' ? ch.es : ch.en; }
+  function weightsHTML(id) {
+    return '<div class="wts" id="' + id + '">' +
+      '<p class="wchips-cap" aria-hidden="true">Tap to add</p><div class="wchips" role="group" aria-label="Tap to add">' + CAT_CHIPS.map(function (ch, i) {
+        return '<button type="button" class="wchip" data-act="wchip" data-k="' + i + '" aria-pressed="false">' + icon('plus', 'wchip-ico') + '<span translate="no">' + esc(chipName(ch)) + '</span></button>';
+      }).join('') +
+      '<button type="button" class="wchip wchip-other" data-act="wchip-other">' + icon('edit', 'wchip-ico') + '<span>Other</span></button></div>' +
+      '<div class="edit-rows wrows"></div>' +
+      '<div class="wtotal hidden"><div class="wtotal-top"><span class="wtotal-num"><b></b>%</span><span class="wtotal-pill"></span></div>' +
+      '<div class="wbar" aria-hidden="true"><i></i></div></div></div>';
+  }
+  // rows: [{ id, name, weight (text as typed), items }]. o.onChange runs after every change.
+  function weightsEditor(bd, root, rows, o) {
+    o = o || {};
+    var list = q(root, '.wrows'), total = q(root, '.wtotal');
+    function rowHTML(r) {
+      return '<div class="edit-row wrow">' +
+        '<input class="input" data-f="name" value="' + esc(r.name) + '" placeholder="Name" maxlength="40" autocomplete="off" autocapitalize="sentences" enterkeyhint="next" aria-label="Category name">' +
+        '<label class="wbox"><input class="input has-pct" data-f="weight" value="' + esc(r.weight) + '" inputmode="decimal" autocomplete="off" enterkeyhint="next"><span class="wbox-pct" aria-hidden="true">%</span></label>' +
+        '<button type="button" class="mini-btn" data-act="wrow-remove" aria-label="Remove category">' + icon('close') + '</button></div>';
+    }
+    function nodeOf(r) { return list.children[rows.indexOf(r)]; }
+    function rowOf(el) { var n = el.closest('.wrow'); return n ? rows[+n.dataset.i] : null; }
+    function renumber() { Array.prototype.forEach.call(list.children, function (n, i) { n.dataset.i = i; }); }
+    function add(r, fresh) {
+      rows.push(r);
+      var d = document.createElement('div');
+      d.innerHTML = rowHTML(r);
+      var n = d.firstChild;
+      if (fresh) n.classList.add('is-new');
+      list.appendChild(n);
+      renumber();
+      update();
+      return n;
+    }
+    function drop(r) {
+      var n = nodeOf(r), a = document.activeElement;
+      // Typing in the row that goes: carry on in the box above (or below), so the keyboard stays.
+      var keep = a && n.contains(a) ? (n.previousElementSibling || n.nextElementSibling) : null;
+      if (keep) (keep.querySelector('[data-f="' + a.dataset.f + '"]') || keep.querySelector('[data-f]')).focus({ preventScroll: true });
+      rows.splice(rows.indexOf(r), 1);
+      n.remove();
+      renumber();
+      update();
+    }
+    function askDrop(r) {
+      if (r.items) confirmSheet('Remove ' + (r.name.trim() || 'this category') + '?', 'Its ' + plural(r.items, 'item') + ' will be deleted when you save.', 'Remove', function () { drop(r); });
+      else drop(r);
+    }
+    function left(except) {
+      return 100 - rows.reduce(function (s, r) { var v = num(r.weight); return s + (r !== except && isNum(v) ? v : 0); }, 0);
+    }
+    function suggested() {
+      var empty = rows.filter(function (r) { return !String(r.weight).trim(); });
+      if (rows.length < 2 || empty.length !== 1) return null;
+      var l = +left(empty[0]).toFixed(2);
+      return l > 0 && l <= 100 ? { row: empty[0], text: G.fmtNum(l) } : null;
+    }
+    function update() {
+      var sug = suggested();
+      rows.forEach(function (r, i) {
+        var n = list.children[i], w = n.querySelector('[data-f="weight"]'), nm = r.name.trim();
+        var ph = sug && sug.row === r ? sug.text : '';
+        if (w.placeholder !== ph) w.placeholder = ph;
+        w.setAttribute('aria-label', nm ? 'Weight of ' + nm : 'Weight');
+        n.querySelector('[data-act="wrow-remove"]').setAttribute('aria-label', nm ? 'Remove ' + nm : 'Remove category');
+      });
+      root.querySelectorAll('.wchip[data-k]').forEach(function (b) {
+        var ch = CAT_CHIPS[+b.dataset.k], on = rows.some(function (r) { return chipOf(r.name) === ch; });
+        if (b.classList.contains('is-on') === on) return;
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.querySelector('use').setAttribute('href', on ? '#sym-check' : '#sym-plus');
+      });
+      var tot = rows.reduce(function (s, r) { var v = num(r.weight); return s + (isNum(v) ? v : 0); }, 0);
+      total.classList.toggle('hidden', !rows.length);
+      var off = tot - 100, ok = Math.abs(off) < 0.01;
+      q(total, 'b').textContent = G.fmtNum(tot);
+      q(total, '.wbar i').style.width = Math.max(0, Math.min(100, tot)) + '%';
+      total.classList.toggle('is-ok', ok);
+      total.classList.toggle('is-over', off >= 0.01);
+      var pill = q(total, '.wtotal-pill');
+      pill.innerHTML = ok ? icon('check') : esc(off < 0 ? G.fmtNum(-off) + '% left' : 'over 100%');
+      if (ok) { pill.setAttribute('role', 'img'); pill.setAttribute('aria-label', 'Adds up to 100%'); }
+      else { pill.removeAttribute('role'); pill.removeAttribute('aria-label'); }
+      if (o.onChange) o.onChange();
+    }
+    rows.splice(0).forEach(function (r) { add(r, false); });
+    // A chip tap doesn't take the keyboard away from the box being typed in.
+    q(root, '.wchips').addEventListener('mousedown', function (e) { e.preventDefault(); });
+    // Adding goes straight to the new row's % box, so the number pad comes up with it in view.
+    // Taking one away is a "done" moment: the keyboard goes down, and nothing jumps.
+    bd._acts.wchip = function (b) {
+      var ch = CAT_CHIPS[+b.dataset.k];
+      var mine = rows.filter(function (r) { return chipOf(r.name) === ch; });
+      if (mine.length) {
+        var a = document.activeElement;
+        if (a && bd.contains(a) && a.blur && a.matches('input, textarea')) a.blur();
+        askDrop(mine[mine.length - 1]);
+        return;
+      }
+      add({ id: null, name: chipName(ch), weight: '', items: 0 }, true).querySelector('[data-f="weight"]').focus();
+    };
+    bd._acts['wchip-other'] = function () {
+      var n = add({ id: null, name: '', weight: '', items: 0 }, true);
+      n.querySelector('[data-f="name"]').focus();
+    };
+    bd._acts['wrow-remove'] = function (b) { var r = rowOf(b); if (r) askDrop(r); };
+    list.addEventListener('input', function (e) {
+      var r = rowOf(e.target), f = e.target.dataset.f, was = e.target._fresh;
+      if (!r || !f) return;
+      if (was != null) {
+        e.target._fresh = null;
+        var v = e.target.value;
+        if (v.length > was.length && v.indexOf(was) === 0) e.target.value = v.slice(was.length);
+        else if (v.length < was.length && was.indexOf(v) === 0) e.target.value = '';
+      }
+      r[f] = e.target.value;
+      update();
+    });
+    // A tap on the box with the gray suggestion fills it in, selected, so typing replaces it.
+    // Only a tap: a box that gets the cursor some other way keeps the suggestion in gray. On
+    // iPhone the touch itself does it (a tap on a box that already has the cursor would open
+    // the Paste menu instead of a click).
+    // The first key after a fill replaces the number (iPhone doesn't keep a selection made by
+    // code, so this doesn't count on it); a delete clears it. Another tap in the box ends that.
+    function fillIn(w) {
+      if (w.dataset.f !== 'weight') return false;
+      if (w.value || !w.placeholder) { w._fresh = null; return false; }
+      if (document.activeElement !== w) w.focus();
+      w.value = rowOf(w).weight = w._fresh = w.placeholder;
+      update();
+      try { w.setSelectionRange(0, w.value.length); } catch (x) { /* not a text box */ }
+      return true;
+    }
+    list.addEventListener('focusout', function (e) { e.target._fresh = null; });
+    var touchAt = null;   // where the finger went down: a drag that scrolls the sheet isn't a tap
+    list.addEventListener('touchstart', function (e) { var t = e.touches[0]; touchAt = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+    list.addEventListener('touchend', function (e) {
+      var t = e.changedTouches[0], at = touchAt;
+      touchAt = null;
+      if (!at || !e.cancelable || Math.abs(t.clientX - at.x) > 10 || Math.abs(t.clientY - at.y) > 10) return;
+      if (fillIn(e.target)) e.preventDefault();
+    }, { passive: false });
+    list.addEventListener('click', function (e) { fillIn(e.target); });
+    // Return: name -> its weight -> the next row's weight; after the last one, done.
+    list.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      var n = e.target.closest('.wrow'); if (!n) return;
+      e.preventDefault();
+      if (e.target.dataset.f === 'name') { n.querySelector('[data-f="weight"]').focus(); return; }
+      var next = n.nextElementSibling;
+      if (next) next.querySelector(next.querySelector('[data-f="name"]').value.trim() ? '[data-f="weight"]' : '[data-f="name"]').focus();
+      else e.target.blur();
+    });
+    return {
+      count: function () { return rows.length; },
+      // { cats: [{ id, name, weight }] } or { error }. Rows left completely empty are skipped.
+      read: function () {
+        var out = [], seen = {};
+        for (var i = 0; i < rows.length; i++) {
+          var nm = rows[i].name.trim(), w = num(rows[i].weight);
+          if (!nm && w === null) continue;
+          if (!nm) return { error: 'Every category needs a name.' };
+          if (w === null) return { error: 'Give ' + nm + ' a weight.' };
+          if (isNaN(w) || w < 0 || w > 100) return { error: 'Give ' + nm + ' a weight from 0 to 100.' };
+          // Two rows with one name: not allowed, unless both were already saved that way.
+          var twin = seen[catKey(nm)], kept = function (x) { return x.id && x.name === x.orig; };
+          if (twin && !(kept(twin) && kept(rows[i]))) return { error: 'Two categories are called ' + nm + '.' };
+          seen[catKey(nm)] = rows[i];
+          out.push({ id: rows[i].id, name: nm, weight: w });
+        }
+        return { cats: out };
+      }
+    };
+  }
+
   function categoriesSheet(c) {
-    var rows = c.categories.map(function (g) { return { id: g.id, name: g.name, weight: g.weight, items: g.items.length }; });
-    var html = '<h2>Categories and weights</h2>' +
-      '<div class="field"><label for="quickCats">Quick entry</label><div style="display:flex;gap:.5rem"><input type="text" class="input" id="quickCats" autocomplete="off" placeholder="Exams 60 / Homework 40"><button class="btn btn-sm" data-act="fill" style="min-height:46px">Fill</button></div></div>' +
-      '<div id="catRows" class="edit-rows"></div>' +
-      '<button class="add-row" data-act="add-row" style="border-top:none;padding-left:0"><svg><use href="#sym-plus"/></svg>Add a category</button>' +
-      '<div class="sum-line" id="sumLine"></div>' +
+    var rows = c.categories.map(function (g) { return { id: g.id, name: g.name, orig: g.name, weight: isNum(g.weight) ? String(g.weight) : '', items: g.items.length }; });
+    var html = '<h2>Categories and weights</h2>' + weightsHTML('catWts') +
       '<div class="field-error" data-main></div>' +
       '<div class="sheet-actions"><button class="btn" data-act="cancel">Cancel</button><button class="btn btn-primary" data-act="save">Save</button></div>';
     openSheet(html, function (bd) {
-      function draw() {
-        var head = '<div class="edit-row"><span class="edit-row-head">Name</span><span class="edit-row-head">Weight %</span><span></span></div>';
-        q(bd, '#catRows').innerHTML = (rows.length ? head : '<p class="field-hint">No categories yet. Use quick entry or add one.</p>') + rows.map(function (r, i) {
-          return '<div class="edit-row" data-i="' + i + '"><input class="input" data-f="name" value="' + esc(r.name) + '" placeholder="Category" maxlength="40">' +
-            '<input class="input" data-f="weight" inputmode="decimal" value="' + (isNum(r.weight) ? r.weight : '') + '" placeholder="%">' +
-            '<button class="mini-btn" data-act="remove-row" data-i="' + i + '" aria-label="Remove ' + esc(r.name || 'category') + '"><svg><use href="#sym-close"/></svg></button></div>';
-        }).join('');
-        sumLine();
-      }
-      function sumLine() {
-        var tot = rows.reduce(function (s, r) { return s + (isNum(r.weight) ? r.weight : 0); }, 0);
-        var line = 'Total ' + G.fmtNum(tot) + '%';
-        var off = rows.length && Math.abs(tot - 100) > 0.01;
-        q(bd, '#sumLine').textContent = rows.length ? line + (off ? ' (should be 100%)' : '') : '';
-        q(bd, '#sumLine').classList.toggle('is-off', !!off);
-      }
-      q(bd, '#catRows').addEventListener('input', function (e) {
-        var row = e.target.closest('.edit-row'); if (!row || !e.target.dataset.f) return;
-        var r = rows[+row.dataset.i], f = e.target.dataset.f;
-        if (f === 'name') r.name = e.target.value;
-        else { var v = num(e.target.value); r[f] = v === null || isNaN(v) ? null : v; }
-        sumLine();
-      });
-      bd._acts.fill = function () {
-        var parsed = G.parseCategories(val(bd, '#quickCats'));
-        if (!parsed.length) { setErr(bd, 'Type categories like “Exams 60 / Homework 40”.'); return; }
-        setErr(bd, '');
-        rows = parsed.map(function (p) {
-          var match = rows.filter(function (r) { return r.name.trim().toLowerCase() === p.name.toLowerCase(); })[0];
-          return { id: match ? match.id : null, name: p.name, weight: p.weight, items: match ? match.items : 0 };
-        });
-        q(bd, '#quickCats').value = '';
-        draw();
-      };
-      bd._acts['add-row'] = function () { rows.push({ id: null, name: '', weight: null, items: 0 }); draw(); var ins = bd.querySelectorAll('[data-f="name"]'); if (ins.length) ins[ins.length - 1].focus(); };
-      bd._acts['remove-row'] = function (el) {
-        var i = +el.dataset.i;
-        var r = rows[i];
-        function drop() { rows.splice(i, 1); redrawRows(bd, draw, { rows: '#catRows', gone: i }); }
-        if (r.items) confirmSheet('Remove ' + (r.name || 'this category') + '?', 'Its ' + plural(r.items, 'item') + ' will be deleted when you save.', 'Remove', drop);
-        else drop();
-      };
+      var ed = weightsEditor(bd, q(bd, '#catWts'), rows, { onChange: function () { setErr(bd, ''); } });
       bd._acts.cancel = function () { closeSheet(bd); };
       bd._acts.save = function () {
-        for (var i = 0; i < rows.length; i++) {
-          if (!rows[i].name.trim()) { setErr(bd, 'Every category needs a name.'); return; }
-          if (!isNum(rows[i].weight) || rows[i].weight < 0 || rows[i].weight > 100) { setErr(bd, 'Give ' + rows[i].name + ' a weight from 0 to 100.'); return; }
-        }
-        c.categories = rows.map(function (r) {
+        var parsed = ed.read();
+        if (parsed.error) { setErr(bd, parsed.error); return; }
+        c.categories = parsed.cats.map(function (r) {
           var existing = r.id ? findCategory(c, r.id) : null;
           var g = existing || { id: S.uid('g'), items: [] };
-          g.name = r.name.trim();
+          if (!existing || existing.name.trim() !== r.name) g.name = r.name;   // an untouched name stays exactly as it was
           g.weight = r.weight;
           return g;
         });
         closeSheet(bd);
         commit('Weights');
       };
-      draw();
     });
   }
 

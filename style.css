@@ -1465,3 +1465,45 @@ a.btn { text-decoration: none; }
 .sheet.has-nav .edit-rows .mini-btn { background: none; color: var(--ink-mute); }
 .sheet.has-nav .sheet-section { text-transform: none; letter-spacing: 0; font-size: 0.85rem; font-weight: 600; color: var(--ink-soft); margin-left: 0.9rem; }
 .fchip > span { min-width: 0; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+/* 1.1.5 category weights: tap chips, a clear % box per row, a big total */
+.wchips-cap { margin: 0 0 0.55rem 0.9rem; font-size: 0.8rem; font-weight: 500; color: var(--ink-mute); }
+.field-label + .wts .wchips-cap { margin-top: -0.3rem; }
+.wchips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.9rem; }
+.wchip { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 44px; max-width: 100%; padding: 0 0.95rem 0 0.75rem; border-radius: 22px; border: 1px solid var(--line-strong); background: var(--grouped-field); color: var(--ink); font: inherit; font-size: 0.97rem; font-weight: 550; -webkit-tap-highlight-color: transparent; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform var(--press-in) ease-out; }
+.wchip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wchip .wchip-ico { width: 17px; height: 17px; flex-shrink: 0; color: var(--accent); stroke-width: 2.4; }
+.wchip:active { transform: scale(0.96); }
+.wchip.is-on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.wchip.is-on .wchip-ico { color: var(--on-accent); animation: wchipPop 360ms var(--spring-bouncy); }
+.wchip-other { border-style: dashed; }
+@keyframes wchipPop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.sheet .wrows .edit-row.wrow { grid-template-columns: minmax(0, 1fr) 96px 34px; }
+.sheet .wrows [data-f="name"] { text-overflow: ellipsis; font-size: 1.0625rem; }
+.sheet .wrows [data-f="name"]::placeholder { color: var(--ink-mute); }
+/* The % box: a clear box with a border (the v49 lists had none), red border while typing */
+.wbox { display: flex; align-items: center; height: 40px; padding: 0 0.7rem 0 0.4rem; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--wbox, #FFFFFF); cursor: text; transition: border-color 160ms ease, box-shadow 160ms ease; }
+:where([data-theme="dark"]) .wbox { --wbox: var(--grouped); }
+.wbox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.sheet .edit-rows .wbox .input, .sheet.has-nav .edit-rows .wbox .input { flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0 0.15rem 0 0; border: none; border-radius: 0; background: none; box-shadow: none; text-align: right; font-size: 1.0625rem; font-weight: 650; font-variant-numeric: tabular-nums; outline: none; }
+.wbox .input::placeholder { color: var(--ink-mute); font-weight: 500; opacity: 1; }
+.wbox-pct { color: var(--ink-soft); font-size: 1rem; font-weight: 550; }
+.sheet .wrows .mini-btn { justify-self: end; }
+/* Total: big number, a small bar, and what's left */
+.wtotal { margin: 1rem 0.9rem 0.2rem; }
+.wtotal-top { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.wtotal-num { font-size: 1.35rem; font-weight: 700; color: var(--ink-soft); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.wtotal-num b { font-size: 2.4rem; line-height: 1; color: var(--ink); letter-spacing: -0.03em; }
+.wtotal-pill { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 30px; padding: 0 0.75rem; border-radius: 15px; background: var(--warn-soft); color: var(--warn); font-size: 0.9rem; font-weight: 650; white-space: nowrap; }
+.wtotal-pill .icon { width: 18px; height: 18px; stroke-width: 2.6; }
+.wtotal.is-ok .wtotal-pill { background: var(--good-soft); color: var(--good); padding: 0 0.6rem; }
+.wtotal.is-ok .wtotal-num b { color: var(--good); }
+.wtotal.is-over .wtotal-pill { background: var(--risk-soft); color: var(--risk); }
+.wtotal.is-over .wtotal-num b { color: var(--risk); }
+.wbar { height: 6px; margin-top: 0.6rem; border-radius: 3px; background: var(--line-strong); overflow: hidden; }
+.wbar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--warn); transition: width 420ms var(--spring-smooth), background-color 200ms ease; }
+.wtotal.is-ok .wbar i { background: var(--good); }
+.wtotal.is-over .wbar i { background: var(--risk); }
+@media (prefers-reduced-motion: reduce) {
+  .wchip, .wbar i { transition: none; }
+  .wchip.is-on .wchip-ico, .sheet .wrows .edit-row.is-new { animation: none; }
+}

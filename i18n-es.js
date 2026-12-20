@@ -723,3 +723,16 @@
     [/^(\d+) items? pending$/, function (m, n) { return n + ' ' + pl(n, 'pendiente', 'pendientes'); }]
   );
 })(typeof I18N !== 'undefined' ? I18N : (typeof module === 'object' ? require('./i18n.js') : null));
+
+// ---------- 1.1.5: category weights with tap chips ----------
+(function (I) {
+  if (!I || !I.add) return;
+  I.add({
+    'Tap to add': 'Toca para agregar', 'Other': 'Otra', 'Category name': 'Nombre de la categoría',
+    'Remove category': 'Quitar categoría', 'Adds up to 100%': 'Suma 100%', 'Remove this category?': '¿Quitar esta categoría?'
+  });
+  I.ES_PATTERNS.unshift(
+    [/^Weight of (.+)$/, 'Peso de $1'],
+    [/^Two categories are called (.+)\.$/, 'Dos categorías se llaman $1.']
+  );
+})(typeof I18N !== 'undefined' ? I18N : (typeof module === 'object' ? require('./i18n.js') : null));
